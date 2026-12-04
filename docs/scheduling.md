@@ -489,8 +489,8 @@ evening with an exit status a scheduler can act on, and the brief's job is to pu
 finding in front of a person rather than to page twice about it.
 
 A morning where the brief says *no new scrape since Tuesday* is reporting a failure of the
-**nightly** agent, not of itself — read `/tmp/stonksmith-nightly.log`, not
-`/tmp/stonksmith-morning.log`. And it is worth knowing that such a morning deliberately
+**nightly** agent, not of itself — read `~/.stonksmith/logs/stonksmith-nightly.log`, not
+`stonksmith-morning.log` beside it. And it is worth knowing that such a morning deliberately
 does not advance the brief's baseline, so the movement it could not report is still waiting
 in the next one rather than lost. [`docs/brief.md`](brief.md) is the record for all of it.
 

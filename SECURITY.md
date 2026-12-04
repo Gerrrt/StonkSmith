@@ -174,9 +174,11 @@ macOS `cron` cannot reach the login keychain, so the supported schedule is a
 LaunchAgent bootstrapped into the GUI session — which means a process with
 keychain access lives in the logged-in session. See `docs/scheduling.md`.
 
-The shipped LaunchAgent also appends forever to `/tmp/stonksmith-nightly.log`,
-which is a shared directory, and that log carries account names and balances.
-Point `StandardOutPath` somewhere under `$HOME` if that matters to you.
+The agents' logs carry account names and balances, so they are written under
+`~/.stonksmith/logs`, which is `0700`. They used to go to `/tmp`, where launchd
+created them world-readable in a directory every user shares. **An agent
+installed before that change still writes to `/tmp`** until it is reinstalled
+from the current plist, and the old file stays there until macOS sweeps it.
 
 ### Captures and screenshots are not redacted
 

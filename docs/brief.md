@@ -546,8 +546,8 @@ test refuses a close run earlier than 17:00.
 Installed the same way as the nightly pair:
 
 ```bash
-mkdir -p ~/Library/LaunchAgents
-sed "s|/PATH/TO/StonkSmith|$PWD|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
+mkdir -p ~/Library/LaunchAgents ~/.stonksmith/logs
+sed "s|/PATH/TO/StonkSmith|$PWD|; s|/PATH/TO/HOME|$HOME|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
     scripts/com.stonksmith.morning.plist > ~/Library/LaunchAgents/com.stonksmith.morning.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stonksmith.morning.plist
 ```
