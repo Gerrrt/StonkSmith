@@ -7,6 +7,10 @@ not.
 Everything here is a statement about the code as it stands, not an aspiration. If
 something below stops being true, that is a bug in this file.
 
+[`docs/threat-model.md`](docs/threat-model.md) is the reasoning behind it: the
+assets, the adversaries, the trust boundaries, and which control below answers
+which threat.
+
 ## Supported versions
 
 | Version | Supported |
@@ -214,6 +218,10 @@ In place:
 - CI audits every package pinned in `uv.lock`, dev dependencies and
   other-platform packages included, with `pip-audit`, so a pull request that
   brings in a version with a published advisory fails before it merges.
+- The morning brief carries a Content-Security-Policy of `default-src 'none'`
+  with inline styles only. Every value on it is already escaped, so this is
+  for the day a new field is not: an injected tag still runs no script, loads
+  nothing remote and posts no form.
 - Ruff's `S` (flake8-bandit) rules are on for `src/`. The four SQL hits are
   fixed statements with every value bound, and each carries a `noqa` that says
   so.
