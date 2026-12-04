@@ -9,6 +9,7 @@ first use and cached.
 
 import ast
 import configparser
+import datetime as dt
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -1127,4 +1128,143 @@ def get_spreadsheet_id() -> str:
 
     return (
         get_config().get(section="SHEETS", option="spreadsheet_id", fallback="").strip()
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class RetirementSettings:
+    """
+    What [RETIREMENT] says, read and checked.
+
+    Grades and dates rather than any dollar figure: the pension is computed
+    from the published pay tables, so the only things the operator states are
+    the facts a pay table cannot know -- when they leave, what they expect to
+    make before then, and the two growth rates a projection has to assume.
+    """
+
+    plan: str
+    retire_on: str
+    #: (grade, effective date) pairs, as written. Grade spelling is checked by
+    #: the caller with helpers.dfas.normalize_grade, which owns that question.
+    promotions: tuple[tuple[str, str], ...]
+    raise_percent: float
+    return_percent: float
+    monthly_contribution: float
+    #: "Source / Account" labels left out of the portfolio half, one per line.
+    #: An account with a beneficiary -- a 529 -- is left out without being
+    #: listed; this is for the ones the data cannot tell apart, such as a
+    #: child's Trump Account kept as a manual account.
+    exclude_accounts: tuple[str, ...] = ()
+
+
+def _promotions(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """
+    Split [RETIREMENT] promotions into (grade, date) pairs.
+    :param raw: The option's value, one "GRADE | YYYY-MM-DD" per line
+    :return: (the pairs, the lines that could not be read)
+    :rtype: tuple[list[tuple[str, str]], list[str]]
+    """
+
+    pairs: list[tuple[str, str]] = []
+    refused: list[str] = []
+
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+
+        fields: list[str] = [field.strip() for field in line.split("|")]
+
+        try:
+            if len(fields) != 2 or not fields[0]:
+                raise ValueError
+
+            dt.date.fromisoformat(fields[1])
+
+        except ValueError:
+            refused.append(line.strip())
+            continue
+
+        pairs.append((fields[0], fields[1]))
+
+    return pairs, refused
+
+
+def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
+    """
+    The retirement projection's settings, and what in them could not be used.
+
+    None when retire_on is unset, which is how the projection is switched off:
+    nothing else in the section means anything without a date to project to.
+    Every other key has a default, and a value that does not parse falls back
+    to it *and is named* -- a growth rate quietly reset to the default would
+    move the projection by a lot while looking like the operator's own number.
+
+    ``promotions`` is list-valued, one "GRADE | YYYY-MM-DD" per indented line.
+    :return: (the settings or None, the problems found)
+    :rtype: tuple[RetirementSettings | None, list[str]]
+    """
+
+    section: str = "RETIREMENT"
+    config = get_config()
+    problems: list[str] = []
+
+    def text(option: str) -> str:
+        return config.get(section=section, option=option, fallback="").strip()
+
+    retire_on: str = text("retire_on")
+
+    if not retire_on:
+        return None, problems
+
+    try:
+        dt.date.fromisoformat(retire_on)
+
+    except ValueError:
+        return None, [f"retire_on {retire_on!r} is not a YYYY-MM-DD date"]
+
+    plan: str = text("plan").lower() or "brs"
+
+    if plan not in ("brs", "high3"):
+        problems.append(f"plan {plan!r} is not brs or high3; using brs")
+        plan = "brs"
+
+    def number(option: str, default: float, low: float, high: float) -> float:
+        raw: str = text(option).rstrip("%")
+
+        if not raw:
+            return default
+
+        try:
+            value = float(raw)
+
+        except ValueError:
+            problems.append(f"{option} {raw!r} is not a number; using {default:g}")
+            return default
+
+        if not (math.isfinite(value) and low <= value <= high):
+            problems.append(
+                f"{option} {value:g} is outside {low:g} to {high:g}; using {default:g}"
+            )
+            return default
+
+        return value
+
+    promotions, refused = _promotions(raw=text("promotions"))
+    problems.extend(f"unreadable promotions line, skipped: {r!r}" for r in refused)
+
+    return (
+        RetirementSettings(
+            plan=plan,
+            retire_on=retire_on,
+            promotions=tuple(promotions),
+            raise_percent=number("raise_percent", 3.0, -10.0, 25.0),
+            return_percent=number("return_percent", 6.0, -50.0, 50.0),
+            monthly_contribution=number("monthly_contribution", 0.0, 0.0, 1e7),
+            exclude_accounts=tuple(
+                line.strip()
+                for line in text("exclude_accounts").splitlines()
+                if line.strip()
+            ),
+        ),
+        problems,
     )

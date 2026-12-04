@@ -1,0 +1,88 @@
+# Retirement projection
+
+`stonksmithdb retirement` answers one question: on the day you plan to retire,
+what will the pension pay, what will the portfolio hold, and what do the two come
+to together? It reads config, the cached DFAS pay tables and the workspace
+databases. No login, no network, and it writes nothing.
+
+```text
+[*] BRS: 2% x 20.00 years x High-3 $9,096.89/mo
+[+] Pension from 2032-06-01: $3,638.76/mo, $43,665.07/yr (gross, nominal)
+[*] Left out of the portfolio: Schwab / 529 Plan
+[+] Portfolio: $100,000.00 today, $201,495.68 by 2032-06-01 at 6%/yr
+[+] Together: $51,724.90/yr, counting the portfolio at a 4% withdrawal (a rule of thumb)
+[*] Assumes 3%/yr pay raises from the 2026 table; nominal dollars, before tax.
+```
+
+Every figure above is synthetic.
+
+## Setting it up
+
+1. Set `[TSP] rank` and `basd`. These are the same two settings the TSP broker
+   uses to estimate contributions.
+2. Run `stonksmith tsp -M tsp` once. That caches the DFAS basic pay page for
+   your grade family in `~/.stonksmith`, and the projection reads only that
+   cache.
+3. Set `[RETIREMENT] retire_on`, plus any promotions you expect:
+
+   ```ini
+   [RETIREMENT]
+   retire_on = 2032-06-01
+   plan = brs
+   promotions =
+       W3 | 2027-06-01
+       W4 | 2031-06-01
+   ```
+
+Each key is described in the shipped `stonksmith.conf`. `plan` is `brs` (the
+default) or `high3`. `raise_percent`, `return_percent` and `monthly_contribution`
+default to 3, 6 and 0.
+
+## The pension
+
+The benefit is the statutory formula: **multiplier × years of service × High-3**.
+
+- **Multiplier.** 2.0% per year under the Blended Retirement System and 2.5% under
+  legacy High-3.
+- **Years of service.** Whole months from BASD to `retire_on`, divided by 12. If
+  that is under 20 years there is no regular retirement, and the command fails
+  instead of printing a pension that would never be paid.
+- **High-3.** The average of the 36 months before the retirement month. Each
+  month is priced at the grade you will hold and the service band you will be in
+  on the first of that month.
+
+The month-by-month pricing is the part a quick estimate gets wrong. A promotion
+18 months before retirement raises only the last 18 months of the window. If you
+price the whole pension at the final grade, you overstate it by the difference
+on every earlier month, and that error lasts for life.
+
+Future pay is the cached table's rate grown by `raise_percent` for each year
+after the table took effect. DFAS publishes only the current year, so this is an
+assumption, and the output says so. A month the table has no rate for is left
+out of the average and named. It is never averaged in as zero.
+
+## The portfolio
+
+The starting total is the newest balance of every account in the workspace, with
+two exceptions:
+
+- **Accounts with a beneficiary are left out automatically.** A 529 is a child's
+  school money, not retirement money.
+- **Accounts listed in `[RETIREMENT] exclude_accounts` are left out.** Use this
+  for accounts the data cannot tell apart, such as a child's Trump Account kept
+  under `[MANUAL]`. Use the `Source / Account` label a run prints. A listed name
+  that matches nothing is flagged, so a renamed account does not quietly slip
+  back in.
+
+The total grows at `return_percent` a year, compounded monthly. Each month adds
+`[TSP] member_contribution` plus `agency_contribution` as a percentage of
+projected basic pay, plus `monthly_contribution`. A database that will not open
+fails the command, because the total would be short by its balance.
+
+## What it is not
+
+The output is in nominal dollars, before tax. It does not model VA disability
+offsets, SBP premiums, the BRS lump-sum option, reserve service, or a second
+career's income. The combined line converts the portfolio to income with a 4%
+withdrawal rate, and labels that a rule of thumb because it is one. Use the
+output to argue with your own inputs, not as a statement of what DFAS will pay.
