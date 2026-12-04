@@ -17,8 +17,8 @@
 
     Install, from the repository:
 
-        mkdir -p ~/Library/LaunchAgents
-        sed "s|/PATH/TO/StonkSmith|$PWD|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
+        mkdir -p ~/Library/LaunchAgents ~/.stonksmith/logs && chmod 700 ~/.stonksmith ~/.stonksmith/logs
+        sed "s|/PATH/TO/StonkSmith|$PWD|; s|/PATH/TO/HOME|$HOME|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
             scripts/com.stonksmith.nightly.plist > ~/Library/LaunchAgents/com.stonksmith.nightly.plist
         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stonksmith.nightly.plist
 
@@ -32,12 +32,14 @@
     current. The runner echoes each step before running it, so the newest run
     starts at the last line naming `uv run stonksmith tsp`:
 
-        tail -n 40 /tmp/stonksmith-nightly.log
+        tail -n 40 ~/.stonksmith/logs/stonksmith-nightly.log
 
-    Nothing rotates it. macOS sweeps /tmp on its own schedule so it will not
-    grow without bound, which is also to say the history is not somewhere to
-    keep anything: pipe a copy elsewhere if a night's output is worth having
-    next month.
+    It lives under ~/.stonksmith/logs, not /tmp, because it carries account
+    names and balances: launchd creates it with the default umask, which on
+    macOS is world-readable, and /tmp is shared by every user on the machine.
+    The logs directory is 0700, so the file's own mode no longer matters. The
+    cost is that nothing sweeps it either: a few kilobytes a night, so truncate
+    it when it bothers you.
 
     gui/$(id -u) rather than `launchctl load` is the point of the whole file: it
     bootstraps the agent into the GUI login session, which is the context that
@@ -76,9 +78,9 @@
     </array>
 
     <key>StandardOutPath</key>
-    <string>/tmp/stonksmith-nightly.log</string>
+    <string>/PATH/TO/HOME/.stonksmith/logs/stonksmith-nightly.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/stonksmith-nightly.log</string>
+    <string>/PATH/TO/HOME/.stonksmith/logs/stonksmith-nightly.log</string>
 
     <key>RunAtLoad</key>
     <false/>

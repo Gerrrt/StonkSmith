@@ -21,8 +21,8 @@
 
     Install, from the repository:
 
-        mkdir -p ~/Library/LaunchAgents
-        sed "s|/PATH/TO/StonkSmith|$PWD|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
+        mkdir -p ~/Library/LaunchAgents ~/.stonksmith/logs && chmod 700 ~/.stonksmith ~/.stonksmith/logs
+        sed "s|/PATH/TO/StonkSmith|$PWD|; s|/PATH/TO/HOME|$HOME|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
             scripts/com.stonksmith.morning.plist > ~/Library/LaunchAgents/com.stonksmith.morning.plist
         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stonksmith.morning.plist
 
@@ -43,7 +43,7 @@
 
     Nothing here re-scrapes. The brief reports on the previous evening's run, so
     a morning where it says "no new scrape" is reporting a failure of the
-    nightly agent rather than of this one. Read /tmp/stonksmith-nightly.log in
+    nightly agent rather than of this one. Read ~/.stonksmith/logs/stonksmith-nightly.log in
     that case, not this agent's log.
 -->
 <plist version="1.0">
@@ -76,9 +76,9 @@
     </array>
 
     <key>StandardOutPath</key>
-    <string>/tmp/stonksmith-morning.log</string>
+    <string>/PATH/TO/HOME/.stonksmith/logs/stonksmith-morning.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/stonksmith-morning.log</string>
+    <string>/PATH/TO/HOME/.stonksmith/logs/stonksmith-morning.log</string>
 
     <key>RunAtLoad</key>
     <false/>

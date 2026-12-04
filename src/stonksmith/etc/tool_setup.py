@@ -33,8 +33,8 @@ def setup_tool(logger: StonkSmithAdapter) -> None:
     #
     # All of them, not a sensitive-only subset: brokers/ and modules/ hold
     # operator-written Python that this tool imports and executes, which is
-    # exactly where a hardcoded API key ends up; logs/ holds the run log; and
-    # tmp_path sits in a world-writable directory. A rule with exceptions gets
+    # exactly where a hardcoded API key ends up; and logs/ holds the run log. A
+    # rule with exceptions gets
     # re-argued by whoever adds the next directory, and they are the person least
     # likely to be thinking about it.
     for directory in managed_dirs:

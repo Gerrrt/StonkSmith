@@ -41,10 +41,11 @@ class SetupToolTests(unittest.TestCase):
         self.root = root
         self.config = root / "stonksmith.conf"
 
-        #: Stands in for tmp_path, which is the one managed directory that lives
-        #: outside ~/.stonksmith -- and, being in a world-writable place, the one
-        #: whose mode matters most. Kept as an attribute so the assertions below
-        #: cover it; walking self.root alone would silently miss it.
+        #: A managed directory outside ~/.stonksmith. None ships today -- the
+        #: one that did, under /tmp, was removed -- but managed_dirs is a list
+        #: and the next entry need not live under the root. Kept as an attribute
+        #: so the assertions below cover it; walking self.root alone would
+        #: silently miss it.
         self.managed_tmp: Path = Path(self._tmp.name) / "tmp"
 
         # A permissive umask would let mkdir(0o700) succeed while proving

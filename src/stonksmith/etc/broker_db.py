@@ -377,7 +377,7 @@ class BrokerDatabase:
 
             legacy = conn.execute(
                 text(
-                    "SELECT account_name, balance, last_updated "
+                    "SELECT account_name, balance, last_updated "  # noqa: S608 - fixed SQL; values are bound params
                     f"FROM {LEGACY_ACCOUNTS_TABLE} ORDER BY id"
                 )
             ).fetchall()
@@ -1044,7 +1044,7 @@ class BrokerDatabase:
         return self._select(
             *_bounded(
                 query=(
-                    "SELECT s.id, a.display_name, s.as_of, s.scraped_at, s.value, "
+                    "SELECT s.id, a.display_name, s.as_of, s.scraped_at, s.value, "  # noqa: S608 - fixed SQL; values are bound params
                     "s.currency FROM account_snapshots s "
                     f"JOIN accounts a ON a.id = s.account_id {where} "
                     "ORDER BY s.scraped_at DESC, s.id DESC"
@@ -1205,7 +1205,7 @@ class BrokerDatabase:
         return self._select(
             *_bounded(
                 query=(
-                    "SELECT a.display_name, COALESCE(h.symbol, h.fund_code), h.name, "
+                    "SELECT a.display_name, COALESCE(h.symbol, h.fund_code), h.name, "  # noqa: S608 - fixed SQL; values are bound params
                     "h.units, h.price, h.value, h.principal, h.earnings, "
                     "h.cost_basis, h.currency, h.units_as_of FROM holdings h "
                     "JOIN account_snapshots s ON s.id = h.snapshot_id "
@@ -1437,7 +1437,7 @@ class BrokerDatabase:
         return self._select(
             *_bounded(
                 query=(
-                    "SELECT t.id, a.display_name, t.processed_on, t.traded_on, "
+                    "SELECT t.id, a.display_name, t.processed_on, t.traded_on, "  # noqa: S608 - fixed SQL; values are bound params
                     "t.tx_type, t.symbol, t.description, t.units, t.price, "
                     "t.value, t.currency, t.first_seen, t.external_id, "
                     "t.natural_key, t.raw "

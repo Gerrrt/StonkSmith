@@ -174,9 +174,11 @@ macOS `cron` cannot reach the login keychain, so the supported schedule is a
 LaunchAgent bootstrapped into the GUI session — which means a process with
 keychain access lives in the logged-in session. See `docs/scheduling.md`.
 
-The shipped LaunchAgent also appends forever to `/tmp/stonksmith-nightly.log`,
-which is a shared directory, and that log carries account names and balances.
-Point `StandardOutPath` somewhere under `$HOME` if that matters to you.
+The agents' logs carry account names and balances, so they are written under
+`~/.stonksmith/logs`, which is `0700`. They used to go to `/tmp`, where launchd
+created them world-readable in a directory every user shares. **An agent
+installed before that change still writes to `/tmp`** until it is reinstalled
+from the current plist, and the old file stays there until macOS sweeps it.
 
 ### Captures and screenshots are not redacted
 
@@ -209,15 +211,27 @@ In place:
 - `uv.lock` is committed and carries a `sha256` for every artifact; CI installs
   with `uv sync --locked`, so a CI install is hash-verified.
 - The CI workflow requests `contents: read` and nothing else.
+- CI audits every package pinned in `uv.lock`, dev dependencies and
+  other-platform packages included, with `pip-audit`, so a pull request that
+  brings in a version with a published advisory fails before it merges.
+- Ruff's `S` (flake8-bandit) rules are on for `src/`. The four SQL hits are
+  fixed statements with every value bound, and each carries a `noqa` that says
+  so.
+- Every directory StonkSmith manages is under the home directory.
+  `tests/test_no_predictable_tmp_dir.py` keeps it that way; it exists because a
+  fixed `/tmp/stonksmith_hosted` used to be created on every run.
+- CodeQL runs on every pull request through GitHub's default setup, for Python
+  and for the workflows. It is configured in the repository settings rather
+  than in a workflow file, so it does not appear under `.github/workflows/`.
 - `tests/test_dependency_hygiene.py` fails if two installed distributions claim
   the same top-level import name. It exists because that happened: `playwright-sm`
   shipped its own `playwright_stealth/`, macOS and Linux CI resolved different
   copies, and the type check and the test suite disagreed across platforms for
   days.
 
-Not in place, and worth knowing: there is no secret scanning, no dependency
-vulnerability audit, and no CodeQL. Dependabot's *security* updates are on, but
-those only fire once an advisory exists.
+Not in place, and worth knowing: there is no secret scanning in CI. Dependabot's
+*security* updates are on, but those only fire once an advisory exists, and the
+audit above only knows about advisories that have been published.
 
 The published wheel pins nothing — `pyproject.toml` uses open `>=` ranges. The
 hash pinning above applies to this repository's own environment, not to anyone

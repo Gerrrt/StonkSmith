@@ -6,14 +6,22 @@ other than in the commit log.
 
 ## The gates
 
-All four have to pass, and CI runs exactly these:
+All five have to pass, and CI runs exactly these:
 
 ```bash
+audit="$(mktemp -d)" && uv run python scripts/locked_requirements.py > "$audit/requirements.txt"
+uv run pip-audit -r "$audit/requirements.txt" --no-deps --disable-pip; rm -rf "$audit"
 uv run ruff check
 uv run ruff format --check
 uv run ty check
 uv run pytest -q --cov --cov-fail-under=90
 ```
+
+The audit reads `uv.lock`, not the virtualenv and not `uv export`, so it checks
+every pinned version on every platform -- see `scripts/locked_requirements.py`
+for why the export is not enough. The list goes in a private `mktemp -d`
+directory rather than a fixed name under `/tmp`. A failure there is an advisory against a locked
+version: bump it in its own commit rather than ignoring the ID.
 
 The coverage flags are not optional. Without them the suite passes locally and
 fails in CI, which is the least useful place to find out. The floor is the

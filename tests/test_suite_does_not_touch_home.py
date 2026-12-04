@@ -16,9 +16,8 @@ Only StonkSmith's own state is compared, not all of $HOME: an unrelated tool in
 the subprocess (pip, uv, a keyring backend) may legitimately warm a cache there,
 and a test that fails on that would be noise. Every home-resident path in
 etc.paths is covered -- ~/.stonksmith and everything under it, plus ~/token.json
-and ~/credentials.json. Paths outside the home directory, etc.paths.tmp_path in
-particular, are out of scope here: a scratch directory under /tmp is not state
-the developer would miss.
+and ~/credentials.json. StonkSmith names no path outside the home directory;
+tests/test_no_predictable_tmp_dir.py is what keeps it that way.
 """
 
 import subprocess

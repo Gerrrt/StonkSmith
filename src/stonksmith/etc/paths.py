@@ -7,7 +7,6 @@ StonkSmith -- in a test, a REPL, or an editor's autocomplete -- mutated the real
 filesystem. etc.tool_setup.setup_tool() is the one place that creates them.
 """
 
-import os
 from pathlib import Path
 
 paths_parent: Path = Path(__file__).resolve().parent
@@ -34,23 +33,18 @@ dividends_path: Path = stonksmith_path / "dividends.json"
 token_path: Path = home_path / "token.json"
 creds_path: Path = home_path / "credentials.json"
 
-if os.name == "nt":
-    # `or`, not a getenv default: LOCALAPPDATA set but empty would otherwise
-    # give Path(""), which is the current directory rather than a temp one.
-    tmp_base: Path = Path(os.getenv(key="LOCALAPPDATA") or Path("~").expanduser()) / (
-        "Temp"
-    )
-
-else:
-    tmp_base: Path = Path("/tmp")
-
-tmp_path: Path = tmp_base / "stonksmith_hosted"
-
 #: Directories setup_tool() creates. Kept here so the list lives with the paths.
+#:
+#: Every one is under the home directory. There used to be a fourth, a fixed
+#: /tmp/stonksmith_hosted that nothing ever wrote to: a predictable name in a
+#: world-writable directory is one another local user can create first, and
+#: then mkdir(exist_ok=True) accepts their directory while restrict_dir()'s
+#: chmod fails quietly on it -- or follows their symlink to chmod something of
+#: yours. A directory with no reader and no writer is all risk and no use.
 #:
 #: reports/ belongs here rather than in tool_setup's second list for the reason
 #: that list's comment gives: every rendered brief states the portfolio total,
 #: every account's value and every position behind them, which is the same
 #: information the databases hold. The directory mode is what covers a file
 #: written before a later run could restrict it.
-managed_dirs: tuple[Path, ...] = (stonksmith_path, ws_path, tmp_path, reports_path)
+managed_dirs: tuple[Path, ...] = (stonksmith_path, ws_path, reports_path)
