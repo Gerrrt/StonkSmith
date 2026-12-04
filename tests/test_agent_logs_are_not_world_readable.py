@@ -61,7 +61,11 @@ class TheLogsAreUnderTheOwnerOnlyDirectory(unittest.TestCase):
 
             with self.subTest(agent=name):
                 self.assertIn("s|/PATH/TO/HOME|$HOME|", text)
-                self.assertIn("~/.stonksmith/logs", text)
+                # mkdir alone gives 0755 under the usual umask and changes
+                # nothing on a directory that already exists, so another local
+                # user could open the first log before StonkSmith's own setup
+                # ever ran. The chmod is what makes the directory private.
+                self.assertIn("chmod 700 ~/.stonksmith ~/.stonksmith/logs", text)
 
 
 if __name__ == "__main__":

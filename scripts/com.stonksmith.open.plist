@@ -33,7 +33,7 @@
 
     Install, from the repository:
 
-        mkdir -p ~/Library/LaunchAgents ~/.stonksmith/logs
+        mkdir -p ~/Library/LaunchAgents ~/.stonksmith/logs && chmod 700 ~/.stonksmith ~/.stonksmith/logs
         sed "s|/PATH/TO/StonkSmith|$PWD|; s|/PATH/TO/HOME|$HOME|; s|^\(.*<string>\)/usr/local/bin|\1$(dirname "$(command -v uv)"):/usr/local/bin|" \
             scripts/com.stonksmith.open.plist > ~/Library/LaunchAgents/com.stonksmith.open.plist
         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stonksmith.open.plist
