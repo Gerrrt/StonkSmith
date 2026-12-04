@@ -588,6 +588,84 @@ def get_manual_accounts() -> tuple[list[ManualHolding], list[str]]:
     return accounts, refused
 
 
+@dataclass(frozen=True, slots=True)
+class ManualContribution:
+    """
+    A recurring deposit into one manual account, as the operator states it.
+
+    The manual broker's one known inaccuracy is the one TSP's had: a unit count
+    is true on the day it was typed and short by every deposit since. An account
+    on a recurring schedule -- a Trump Account funded monthly from the app is the
+    case this was written for -- states its own schedule, so the deposits since
+    the count can be priced at the close on the day each one posted.
+
+    Dollars, not units, because dollars are what the schedule is written in:
+    units depend on the price the deposit bought at, which is the part the run
+    looks up.
+    """
+
+    name: str
+    amount: float
+
+    #: Day of the month the deposit posts. None means the last day of each
+    #: month, the same default TSP's contribution_day uses.
+    day: int | None = None
+
+
+def get_manual_contributions() -> tuple[dict[str, ManualContribution], list[str]]:
+    """
+    Recurring deposits keyed by the manual account they go into, and the lines
+    that made no sense.
+
+    Keyed by the account's name exactly as [MANUAL] accounts spells it, so the
+    broker can say when a line names an account that does not exist -- a
+    renamed account would otherwise lose its estimate in silence, and the mark
+    would drift low with nothing to say why.
+
+    A second line for the same account is refused rather than summed or
+    overwritten: two schedules for one account is either a copy-paste or two
+    deposits that belong on one line, and guessing which would put a plausible
+    wrong number into every mark.
+    :return: (the contributions by account name, the lines that could not be read)
+    :rtype: tuple[dict[str, ManualContribution], list[str]]
+    """
+
+    raw: str = get_config().get(section="MANUAL", option="contributions", fallback="")
+    found: dict[str, ManualContribution] = {}
+    refused: list[str] = []
+
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+
+        fields: list[str] = [field.strip() for field in line.split("|")]
+
+        if len(fields) not in (2, 3) or not all(fields[:2]):
+            refused.append(line.strip())
+            continue
+
+        name, amount = fields[:2]
+        posts: str = fields[2] if len(fields) == 3 else ""
+
+        try:
+            dollars = float(amount)
+            day: int | None = int(posts) if posts else None
+
+        except ValueError:
+            refused.append(line.strip())
+            continue
+
+        # Zero or less is not a schedule, it is a typo -- and a negative one
+        # would subtract units from the account while looking like a deposit.
+        if dollars <= 0 or (day is not None and not 1 <= day <= 31) or name in found:
+            refused.append(line.strip())
+            continue
+
+        found[name] = ManualContribution(name=name, amount=dollars, day=day)
+
+    return found, refused
+
+
 def get_account_aliases() -> dict[str, str]:
     """
     What the operator calls each account, where that differs from the broker.

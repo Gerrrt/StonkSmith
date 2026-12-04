@@ -334,6 +334,31 @@ What it costs: a contribution nobody types in leaves the mark short by exactly t
 contribution — bounded, and self-correcting the moment the count is updated. `units_as_of`
 rides on every mark so a reader can judge how much room that leaves.
 
+**Or state the schedule, and the gap closes itself.** An account funded on a recurring
+deposit — a Trump Account with a monthly contribution set up in the app is the case this
+was written for — can say so:
+
+```ini
+[MANUAL]
+accounts =
+    Sam Custodial | SPYM | 10.000000 | 2026-08-15 | 900.00
+contributions =
+    Sam Custodial | 100 | 15
+```
+
+`Name | amount | day`, the day optional and the last of the month when blank. Every
+deposit *after* `units_as_of` is converted at the close on the day it posted — not today's,
+which would buy the wrong number of units — and written as its own holding, named as an
+estimate, beside the counted one. The two rows sum to the value, so how much of it is a
+guess is visible wherever the value is, the same way TSP writes its DFAS accrual. What was
+paid is known exactly, so the estimated row carries it as a cost basis.
+
+A deposit on the `units_as_of` day itself is already in the count and is not added again.
+A month with no published close to buy at is skipped and named, never counted as a month
+with nothing in it, and a schedule naming an account that is not configured — a renamed
+one, usually — is reported rather than dropped. The quote window is a year so a count
+several months old still finds a close for every deposit since.
+
 ## Calling accounts what you call them
 
 Brokers name accounts for their own screens. "ACME CORPORATION SAVINGS PLUS 401(K)

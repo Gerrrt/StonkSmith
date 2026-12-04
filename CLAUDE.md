@@ -6,7 +6,7 @@ misled someone while working here.
 
 ## The list-valued config options are multi-line, and `grep` reads them wrong
 
-Eight options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
+Nine options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
 indented continuation lines beneath a bare key:
 
 ```ini
@@ -50,8 +50,9 @@ type — read the annotation rather than assuming a list:
 | `[ALLOCATION] targets` | `get_allocation_targets()` | `tuple[dict[str, float], list[str]]` |
 | `[FEES] expense_ratios` | `get_expense_ratios()` | `tuple[dict[str, float], list[str]]` |
 | `[MANUAL] accounts` | `get_manual_accounts()` | `tuple[list[ManualHolding], list[str]]` |
+| `[MANUAL] contributions` | `get_manual_contributions()` | `tuple[dict[str, ManualContribution], list[str]]` |
 
-Only one of the eight returns a plain list. Five return a pair, and **the second
+Only one of the nine returns a plain list. Six return a pair, and **the second
 element is the lines that would not parse** — refusals are returned rather than
 raised, so a caller that unpacks only the first half silently discards the
 report of what the operator got wrong.
