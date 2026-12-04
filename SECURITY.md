@@ -211,9 +211,9 @@ In place:
 - `uv.lock` is committed and carries a `sha256` for every artifact; CI installs
   with `uv sync --locked`, so a CI install is hash-verified.
 - The CI workflow requests `contents: read` and nothing else.
-- CI audits every locked package, dev dependencies included, with `pip-audit`
-  against the hashed export of `uv.lock`, so a pull request that brings in a
-  version with a published advisory fails before it merges.
+- CI audits every package pinned in `uv.lock`, dev dependencies and
+  other-platform packages included, with `pip-audit`, so a pull request that
+  brings in a version with a published advisory fails before it merges.
 - Ruff's `S` (flake8-bandit) rules are on for `src/`. The four SQL hits are
   fixed statements with every value bound, and each carries a `noqa` that says
   so.

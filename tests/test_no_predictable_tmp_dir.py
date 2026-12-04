@@ -47,11 +47,20 @@ class NoManagedDirectoryLeavesTheHomeDirectory(unittest.TestCase):
         # tests/test_suite_does_not_touch_home.py reruns this file with $HOME
         # pointed at a throwaway directory there. What is caught is a path that
         # is under /tmp on its own account, the way the old one was.
+        #
+        # Paths inside the installed package are exempt too: they are wherever
+        # the checkout or virtualenv happens to be, which may well be /tmp, and
+        # StonkSmith only reads from them.
         tmp: Path = Path("/tmp").resolve()
-        home: Path = paths.home_path.resolve()
+        exempt: tuple[Path, ...] = (
+            paths.home_path.resolve(),
+            paths.package_root.resolve(),
+        )
 
         for name, value in vars(paths).items():
-            if isinstance(value, Path) and not value.resolve().is_relative_to(home):
+            if isinstance(value, Path) and not any(
+                value.resolve().is_relative_to(root) for root in exempt
+            ):
                 with self.subTest(name=name):
                     self.assertFalse(
                         value.resolve().is_relative_to(tmp),

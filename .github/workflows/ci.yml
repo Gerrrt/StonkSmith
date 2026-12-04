@@ -38,11 +38,14 @@ jobs:
         # Every locked package, dev included, against the PyPI advisory data.
         # Dependabot opens a PR when an advisory lands on something already
         # merged; this is the other half, refusing a PR that brings a known-bad
-        # version in. Read from uv.lock with hashes rather than from the venv,
-        # so what is audited is exactly what `uv sync --locked` installed.
+        # version in. Read from uv.lock, not the venv and not `uv export`: the
+        # export keeps environment markers, and pip-audit skips a requirement
+        # whose marker does not match this Ubuntu runner -- which left the
+        # Windows-only packages unaudited. scripts/locked_requirements.py says
+        # more.
         run: |
-          uv export --frozen --no-emit-project -q -o "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip --progress-spinner off
+          uv run python scripts/locked_requirements.py > "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
 
       - name: Lint
         run: uv run ruff check
