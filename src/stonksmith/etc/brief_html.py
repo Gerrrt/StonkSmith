@@ -56,6 +56,20 @@ CHART_HEIGHT: int = 132
 #: padding. A series drawn edge to edge clips its own stroke at the extremes.
 CHART_INSET: int = 10
 
+#: What the brief is allowed to load or run: its own inline styles and nothing
+#: else. Every value on the page is escaped, and
+#: tests/test_brief_escapes_scraped_text.py holds that for every field -- this
+#: is the second line, for the day a new field is added without it. A page with
+#: no script and no remote fetch has nothing an injected tag could do: no
+#: script runs, no image beacons a balance to another host, and no form posts
+#: one anywhere. The brief needs none of those. It is one self-contained file,
+#: its logo is inline SVG rather than a fetched image, and its only links are
+#: ordinary navigation, which this does not restrict.
+CONTENT_SECURITY_POLICY: str = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "base-uri 'none'; form-action 'none'"
+)
+
 STYLE: str = """
 :root {
   color-scheme: light dark;
@@ -1381,6 +1395,8 @@ def render(brief: Brief, now: dt.datetime) -> str:
 
     return (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta http-equiv="Content-Security-Policy" '
+        f'content="{CONTENT_SECURITY_POLICY}">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>StonkSmith — {title}</title>"
         f"<style>{STYLE}</style></head><body><main>"
