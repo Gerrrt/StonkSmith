@@ -23,6 +23,20 @@ the two disagree.
 - **The manual broker fetches a year of closes, not a quarter**, so a unit count
   several months old still has a price for every deposit since.
 
+### Security
+
+- **The morning brief carries a Content-Security-Policy** of `default-src
+  'none'` with inline styles only, so a value that ever slipped past escaping
+  could still run no script, load nothing remote and post no form.
+- **`docs/threat-model.md`**: assets, adversaries, trust boundaries and the
+  control behind each threat, STRIDE by component.
+- **No managed directory lives in `/tmp` any more.** The unused
+  `/tmp/stonksmith_hosted` is gone, and the LaunchAgents log to a `0700`
+  `~/.stonksmith/logs` instead of world-readable `/tmp` files. Reinstall an
+  existing agent from the current plist to pick this up.
+- **CI audits every locked dependency with `pip-audit`, and Ruff's bandit
+  rules are on for `src/`.**
+
 ## [1.0.0] - 2026-08-20
 
 **The release the deprecations named.** Both of them landed on a date rather than

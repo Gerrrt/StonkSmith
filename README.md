@@ -580,6 +580,9 @@ Current safeguards:
 > history and process list. Prefer `add creds` in `stonksmithdb` plus `-id`.
 > Never commit credentials to source control.
 
+[`docs/threat-model.md`](docs/threat-model.md) maps the assets, adversaries and
+trust boundaries to those controls, STRIDE by component.
+
 [`SECURITY.md`](SECURITY.md) is the full account, including the risks this
 project accepts rather than solves — the CDP debugging port, and what a rebuilt
 database still leaves on the disk around it — and how to report a vulnerability.
