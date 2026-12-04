@@ -9,6 +9,20 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **Manual accounts can state a recurring deposit.** `[MANUAL] contributions`
+  takes one `Name | amount | day` per line, and every deposit since the unit
+  count was true is priced at the close on the day it posted and written as its
+  own estimated holding. A Trump Account funded monthly from the app no longer
+  drifts low between count updates. See
+  [*Accounts you can see but cannot scrape*](docs/brief.md#accounts-you-can-see-but-cannot-scrape).
+
+### Changed
+
+- **The manual broker fetches a year of closes, not a quarter**, so a unit count
+  several months old still has a price for every deposit since.
+
 ## [1.0.0] - 2026-08-20
 
 **The release the deprecations named.** Both of them landed on a date rather than

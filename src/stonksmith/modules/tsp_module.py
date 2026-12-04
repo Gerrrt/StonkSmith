@@ -3,7 +3,6 @@
 
 """Module to value a TSP account from published share prices and a unit count."""
 
-import calendar
 import datetime as dt
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from stonksmith.etc.portfolio_sheet import sync
 from stonksmith.etc.records import AccountIdentity, Holding
 from stonksmith.helpers.dfas import band_on, monthly_basic_pay
 from stonksmith.helpers.normalize import format_units
+from stonksmith.helpers.schedule import posting_dates
 from stonksmith.helpers.tsp import (
     CLOSING_UNITS_LABEL,
     UNIT_PRICE_LABEL,
@@ -78,39 +78,6 @@ class Accrual:
     price: float
     price_date: dt.date
     units: float
-
-
-def posting_dates(start: dt.date, end: dt.date, day: int | None) -> list[dt.date]:
-    """
-    Every date a contribution posted over a window.
-
-    One per month, strictly after ``start`` and on or before ``end``. Strictly
-    after, because ``start`` is the date the unit count was already true: a
-    contribution that posted that day is in the count, and counting it again is
-    the one error this whole path exists to avoid.
-
-    A day past the end of a short month is clamped to that month's last day, so
-    a member paid on the 31st still accrues in February rather than skipping it.
-    :param start: The date the anchoring unit count was true
-    :param end: The run date
-    :param day: Day of the month a contribution posts; None means the last day of each
-        month
-    :return: The posting dates, in order
-    """
-
-    dates: list[dt.date] = []
-    year, month = start.year, start.month
-
-    while (year, month) <= (end.year, end.month):
-        last: int = calendar.monthrange(year, month)[1]
-        when = dt.date(year, month, min(day or last, last))
-
-        if start < when <= end:
-            dates.append(when)
-
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-
-    return dates
 
 
 def accrue_units(

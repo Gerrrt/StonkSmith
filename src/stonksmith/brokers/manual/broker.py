@@ -39,7 +39,12 @@ from requests import Response
 from requests.exceptions import RequestException
 
 from stonksmith.etc.api_connection import ApiConnection
-from stonksmith.etc.config import ManualHolding, get_manual_accounts
+from stonksmith.etc.config import (
+    ManualContribution,
+    ManualHolding,
+    get_manual_accounts,
+    get_manual_contributions,
+)
 from stonksmith.etc.logger import StonkSmithAdapter
 from stonksmith.helpers.quotes import QuotesUnavailable, close_on, daily_closes
 
@@ -47,13 +52,16 @@ from stonksmith.helpers.quotes import QuotesUnavailable, close_on, daily_closes
 #: subcommand.
 BROKER_NAME = "manual"
 
-#: Where published closes come from. One symbol at a time and a quarter of
-#: history, so a run after a long break still finds a price to fall back to.
+#: Where published closes come from. One symbol at a time and a year of
+#: history: a quarter was enough to find today's price after a long break, but
+#: a recurring contribution is priced at the close on the day it posted, and a
+#: unit count six months old needs six months of closes to price what went in
+#: since. A month outside the window is skipped and said, never counted at zero.
 #: The same feed Ally's --from-prices reprices against, deliberately: two
 #: brokers valuing positions from two different price sources would disagree
 #: about the same fund on the same day.
 QUOTE_URL = (
-    "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=3mo"
+    "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=1y"
 )
 
 #: Be identifiable. Same shape as the TSP broker's and Ally's, and on the same
@@ -92,6 +100,8 @@ class Manual(ApiConnection):
         self.broker = "Manual"
         self.name = "Manual"
         self.accounts: list[ManualHolding] = []
+        #: Recurring deposits by account name, for the accounts that have one.
+        self.contributions: dict[str, ManualContribution] = {}
         #: Symbol to its published closes. One entry per distinct symbol rather
         #: than per account, so two accounts holding the same fund cost one
         #: request and are guaranteed to be marked at the same price.
@@ -135,6 +145,8 @@ class Manual(ApiConnection):
             self.logger.fail(msg=f"No manual accounts configured. {SETUP_HINT}")
             return False
 
+        self.contributions = self.read_contributions()
+
         local: str = str(object=getattr(self.args, "prices", "") or "")
         symbols: list[str] = sorted({held.symbol for held in self.accounts})
 
@@ -172,6 +184,42 @@ class Manual(ApiConnection):
 
         self.client = self.prices
         return True
+
+    def read_contributions(self) -> dict[str, ManualContribution]:
+        """
+        The recurring deposits that name an account this run will value.
+
+        Both kinds of bad line are said out loud, because both leave the mark
+        short in a way the number cannot show: an unreadable line and a line
+        naming an account that is not configured -- a renamed account, most
+        likely -- each cost that account its estimate, and an estimate that
+        silently stops is a total that silently drifts low.
+        :return: Contributions keyed by account name, for configured accounts only
+        :rtype: dict[str, ManualContribution]
+        """
+
+        found, refused = get_manual_contributions()
+
+        for line in refused:
+            self.logger.fail(
+                msg=(
+                    f"Unreadable [MANUAL] contributions line, skipped: {line!r}. "
+                    'Expected "Name | amount | day", the day optional.'
+                )
+            )
+
+        names: set[str] = {held.name for held in self.accounts}
+
+        for name in sorted(set(found) - names):
+            self.logger.fail(
+                msg=(
+                    f"[MANUAL] contributions names {name!r}, which is not a "
+                    "configured account, so no deposits are estimated for it. "
+                    "The name must match [MANUAL] accounts exactly."
+                )
+            )
+
+        return {name: one for name, one in found.items() if name in names}
 
     def read_local(self, path: str) -> dict[dt.date, float] | None:
         """

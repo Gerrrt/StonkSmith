@@ -20,17 +20,28 @@ The account's ``as_of`` is the *price* date, not the run's clock and not the
 unit date. That is the same answer every other view gives to "what date is this
 value for", and it is what makes a manual account age visibly alongside scraped
 ones: a stale price shows up in `stale` exactly as a stale scrape does.
+
+**An account on a recurring schedule can close its own gap.** A unit count is
+short by every deposit since it was typed, which for an account funded monthly
+-- a Trump Account set up in the app is the case this was written for -- is a
+mark that drifts low every month. Where [MANUAL] contributions states the
+schedule, each deposit since the count is priced at the close on the day it
+posted and written as its own holding, the way TSP writes its accrual: two rows
+that sum to the value, so how much of it is an estimate stays visible
+everywhere the value is.
 """
 
 import datetime as dt
 from typing import Any, ClassVar
 
-from stonksmith.etc.config import ManualHolding
+from stonksmith.etc.config import ManualContribution, ManualHolding
 from stonksmith.etc.connection import Connection
 from stonksmith.etc.context import Context, SnapshotDbProtocol
 from stonksmith.etc.portfolio_sheet import sync
 from stonksmith.etc.records import AccountIdentity, Holding
+from stonksmith.helpers.normalize import format_units
 from stonksmith.helpers.quotes import value_of
+from stonksmith.helpers.schedule import posting_dates
 
 
 class StonkSmithModule:
@@ -100,6 +111,14 @@ class StonkSmithModule:
         scraped_at: str = dt.datetime.now(tz=dt.UTC).strftime("%Y-%m-%d %H:%M:%S")
 
         accounts: list[ManualHolding] = list(getattr(connection, "accounts", []))
+        contributions: Any = getattr(connection, "contributions", None)
+
+        # Typed rather than merely truthy, for the reason tsp_module gives: a
+        # connection is duck-typed, so "has the attribute" says nothing about
+        # what is in it, and a broker that loaded no schedule must reach the
+        # same answer as one with no such attribute at all.
+        if not isinstance(contributions, dict):
+            contributions = {}
         written: int = 0
 
         # Read off the connection rather than typed onto it. Connection is the
@@ -122,6 +141,33 @@ class StonkSmithModule:
 
             when, price = found
             value: float = value_of(units=held.units, price=price)
+            holdings: list[Holding] = [
+                Holding(
+                    symbol=held.symbol,
+                    units=held.units,
+                    price=price,
+                    value=value,
+                    cost_basis=held.cost_basis,
+                    currency="USD",
+                    # The two dates that differ, carried separately for the
+                    # reason TSP carries them: the price is today's and the
+                    # count is as old as the last time anybody typed it.
+                    units_as_of=held.units_as_of,
+                )
+            ]
+
+            estimated: Holding | None = self.estimate(
+                context=context,
+                held=held,
+                contribution=contributions.get(held.name),
+                priced=priced,
+                price=price,
+                today=today,
+            )
+
+            if estimated is not None:
+                holdings.append(estimated)
+                value += estimated.value or 0.0
 
             db.save_snapshot(
                 account=AccountIdentity(
@@ -138,20 +184,7 @@ class StonkSmithModule:
                 as_of=when.isoformat(),
                 value=value,
                 currency="USD",
-                holdings=[
-                    Holding(
-                        symbol=held.symbol,
-                        units=held.units,
-                        price=price,
-                        value=value,
-                        cost_basis=held.cost_basis,
-                        currency="USD",
-                        # The two dates that differ, carried separately for the
-                        # reason TSP carries them: the price is today's and the
-                        # count is as old as the last time anybody typed it.
-                        units_as_of=held.units_as_of,
-                    )
-                ],
+                holdings=holdings,
                 # Deliberately none. A movement is a fact about money changing
                 # hands and this module observes no movements -- it prices a
                 # count. Writing the deposits that produced that count would be
@@ -161,8 +194,9 @@ class StonkSmithModule:
 
             context.log.success(
                 msg=(
-                    f"{held.name}: {held.units:,.6f} {held.symbol} x "
-                    f"${price:,.4f} = ${value:,.2f} as of {when} "
+                    f"{held.name}: {held.units:,.6f} {held.symbol}"
+                    + (f" + {estimated.units:,.6f} estimated" if estimated else "")
+                    + f" x ${price:,.4f} = ${value:,.2f} as of {when} "
                     f"(units as of {held.units_as_of})"
                 )
             )
@@ -174,3 +208,102 @@ class StonkSmithModule:
 
         sync(context=context)
         return True
+
+    @staticmethod
+    def estimate(
+        context: Context,
+        held: ManualHolding,
+        contribution: ManualContribution | None,
+        priced: Any,
+        price: float,
+        today: dt.date,
+    ) -> Holding | None:
+        """
+        The units the stated schedule bought since the count was last true.
+
+        Each deposit is converted at the close on or before the day it posted,
+        then valued at today's price like the rest of the account. What was paid
+        is known exactly -- it is the schedule -- so it rides on the row as the
+        cost basis, which lets the estimate report a real gain rather than a
+        dash.
+
+        Returns None rather than failing on every path that cannot produce an
+        estimate. The anchored mark is correct arithmetic on its own; an
+        estimate that cannot be made must cost the estimate, and say so.
+        :param context: Logging
+        :param held: The configured account
+        :param contribution: Its recurring deposit, or None when it has none
+        :param priced: The broker's price lookup, (held, day) to (date, close)
+        :param price: The close the account is being marked at today
+        :param today: The run date
+        :return: One holding for the estimated units, or None when there is nothing
+            to add
+        :rtype: Holding | None
+        """
+
+        if contribution is None:
+            return None
+
+        try:
+            start: dt.date = dt.date.fromisoformat(held.units_as_of)
+
+        except ValueError:
+            context.log.highlight(
+                msg=(
+                    f"{held.name}: unreadable units_as_of {held.units_as_of!r}, "
+                    "so deposits since it cannot be counted. Expected YYYY-MM-DD."
+                )
+            )
+            return None
+
+        units: float = 0.0
+        spent: float = 0.0
+        last: dt.date | None = None
+
+        for when in posting_dates(start=start, end=today, day=contribution.day):
+            found: tuple[dt.date, float] | None = priced(held=held, day=when)
+
+            if found is None or found[1] <= 0:
+                # Said, never counted as a month with no deposit in it: a silent
+                # zero understates the account by exactly what nobody was told.
+                context.log.highlight(
+                    msg=(
+                        f"{held.name}: no published {held.symbol} close on or "
+                        f"before {when}, so that deposit is not counted."
+                    )
+                )
+                continue
+
+            bought: float = contribution.amount / found[1]
+            context.log.display(
+                msg=(
+                    f"  {when}: ${contribution.amount:,.2f} at ${found[1]:,.4f} "
+                    f"({found[0]}) = {format_units(bought)} units"
+                )
+            )
+            units += bought
+            spent += contribution.amount
+            last = when
+
+        if last is None:
+            return None
+
+        context.log.success(
+            msg=(
+                f"{held.name}: deposits since {held.units_as_of} come to "
+                f"${spent:,.2f} = {format_units(units)} estimated units"
+            )
+        )
+
+        return Holding(
+            symbol=held.symbol,
+            name=f"{held.symbol} (estimated contributions since {held.units_as_of})",
+            units=units,
+            price=price,
+            value=value_of(units=units, price=price),
+            cost_basis=spent,
+            currency="USD",
+            # Through the last deposit it could price, not the run date: a
+            # skipped month is not in the number.
+            units_as_of=last.isoformat(),
+        )
