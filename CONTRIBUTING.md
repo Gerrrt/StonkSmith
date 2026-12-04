@@ -6,14 +6,20 @@ other than in the commit log.
 
 ## The gates
 
-All four have to pass, and CI runs exactly these:
+All five have to pass, and CI runs exactly these:
 
 ```bash
+uv export --frozen --no-emit-project -q -o /tmp/requirements.txt
+uv run pip-audit -r /tmp/requirements.txt --require-hashes --disable-pip
 uv run ruff check
 uv run ruff format --check
 uv run ty check
 uv run pytest -q --cov --cov-fail-under=90
 ```
+
+The audit reads `uv.lock`, not the virtualenv, so it checks exactly what
+`uv sync --locked` installs. A failure there is an advisory against a locked
+version: bump it in its own commit rather than ignoring the ID.
 
 The coverage flags are not optional. Without them the suite passes locally and
 fails in CI, which is the least useful place to find out. The floor is the

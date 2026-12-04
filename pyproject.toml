@@ -77,6 +77,7 @@ stonksmithdb = "stonksmith.etc.stonksmithdb:main"
 
 [dependency-groups]
 dev = [
+    "pip-audit>=2.9",
     "pytest>=9.1.1",
     "pytest-cov>=7.0",
     "pytest-xdist>=3.8",
@@ -155,6 +156,11 @@ select = [
     "F",
     "I",
     "RUF",
+    # flake8-bandit. Adopted clean: the four S608 hits are fixed SQL with every
+    # value bound and carry a noqa saying so, and the rest were fixed when the
+    # group went on -- asserts that vanish under -O, a swallowed exception, and
+    # a predictable /tmp directory.
+    "S",
     "SIM",
     "UP",
     "W",
@@ -204,7 +210,13 @@ max-complexity = 12
 "scripts/*" = [ "INP" ]
 # Reaching past an underscore is what a test of internal behaviour does. SLF
 # stays on for src/, which is where it earns its place.
-"tests/*" = [ "SLF" ]
+"tests/*" = [
+    "SLF",
+    # Bandit is aimed at shipped code. A test asserts, passes fake passwords to
+    # a fake keyring, names throwaway paths and runs the CLI in a subprocess,
+    # and every one of those is the test doing its job.
+    "S",
+]
 
 [tool.ty.environment]
 root = [ "./src" ]

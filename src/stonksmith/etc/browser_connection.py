@@ -557,6 +557,26 @@ class BrowserConnection(Connection):
 
         return True
 
+    @property
+    def driver(self) -> Playwright:
+        """
+        The running Playwright, or a RuntimeError naming why there is none.
+
+        Replaces three ``assert self.playwright is not None`` lines. An assert
+        is stripped under ``python -O``, so the check vanished in exactly the
+        configuration nobody tests and the failure became an AttributeError on
+        None three frames later. getDriver() already raises RuntimeError for
+        every other way a browser fails to start, and its callers report it.
+        :return: The started Playwright
+        :rtype: Playwright
+        :raises RuntimeError: if getDriver() has not started it
+        """
+
+        if self.playwright is None:
+            raise RuntimeError("Playwright was not started before the browser")
+
+        return self.playwright
+
     def getDriver(self) -> None:
         """
         Start or attach to a browser, then apply stealth to the live page.
@@ -621,8 +641,7 @@ class BrowserConnection(Connection):
             with self.profile_path.open(mode="w", encoding="utf-8") as f:
                 json.dump(obj={}, fp=f)
 
-        assert self.playwright is not None
-        self.browser = self.playwright.firefox.launch(
+        self.browser = self.driver.firefox.launch(
             headless=not headed,
             args=["--disable-webgl", "--disable-software-rasterizer"],
         )
@@ -663,10 +682,8 @@ class BrowserConnection(Connection):
         if profile_dir.resolve().is_relative_to(playwright_path.resolve()):
             restrict_dir(path=profile_dir)
 
-        assert self.playwright is not None
-
         try:
-            self.context = self.playwright.chromium.launch_persistent_context(
+            self.context = self.driver.chromium.launch_persistent_context(
                 user_data_dir=str(object=profile_dir),
                 channel=channel,
                 headless=not headed,
@@ -720,10 +737,8 @@ class BrowserConnection(Connection):
             object=getattr(self.args, "cdp_url", None) or CDP_DEFAULT_URL
         )
 
-        assert self.playwright is not None
-
         try:
-            self.browser = self.playwright.chromium.connect_over_cdp(endpoint)
+            self.browser = self.driver.chromium.connect_over_cdp(endpoint)
 
         except Exception as e:
             raise RuntimeError(
@@ -1148,9 +1163,11 @@ class BrowserConnection(Connection):
             restrict(path=shot)
             self.logger.fail(msg=f"Saved a screenshot to {shot}")
 
-        except Exception:
-            # A screenshot is a nice-to-have; the HTML is what matters.
-            pass
+        except Exception as e:
+            # A screenshot is a nice-to-have; the HTML is what matters. Said
+            # rather than swallowed, so a capture that stopped producing images
+            # is noticed before the day one is needed.
+            self.logger.highlight(msg=f"Could not save a screenshot: {e}")
 
         # Alongside the markup, not instead of it: an empty page, the calls it
         # made, and the ones that came back refused are only diagnostic

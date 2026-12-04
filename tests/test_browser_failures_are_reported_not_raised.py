@@ -124,6 +124,31 @@ class CapturePageTests(unittest.TestCase):
         self.assertIsNone(broker.capture_page(reason="unit-test"))
         self.assertTrue(broker.logger.fail.called)
 
+    def test_a_failed_screenshot_is_reported(self) -> None:
+        # It used to be `except Exception: pass`. The markup still saves, so a
+        # capture whose screenshots had stopped working looked fine until the
+        # day one was needed.
+        broker = self._broker()
+        broker.active_page.content.return_value = "<html></html>"
+        broker.active_page.screenshot.side_effect = RuntimeError("no display")
+
+        broker.capture_page(reason="shot-test")
+
+        said = " ".join(str(c) for c in broker.logger.highlight.call_args_list)
+        self.assertIn("no display", said)
+
+
+class AnUnstartedDriverIsAnError(unittest.TestCase):
+    def test_it_raises_runtime_error_not_assertion_error(self) -> None:
+        # An assert is stripped under python -O, which turned this into an
+        # AttributeError on None further down. RuntimeError is what getDriver()
+        # raises for every other way a browser fails to start.
+        broker = ally_mod.Ally()
+        broker.playwright = None
+
+        with self.assertRaises(RuntimeError):
+            _ = broker.driver
+
 
 if __name__ == "__main__":
     unittest.main()
