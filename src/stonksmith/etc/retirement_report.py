@@ -44,10 +44,10 @@ from stonksmith.helpers.dfas import (
     table_for,
 )
 from stonksmith.helpers.retirement import (
+    HIGH_THREE_MONTHS,
     Pension,
     Promotion,
     add_months,
-    completed_months,
     grade_on,
     grown,
     project_balance,
@@ -57,6 +57,14 @@ from stonksmith.helpers.retirement import (
 #: The withdrawal rate the summary line uses to put a portfolio in the same
 #: units as a pension. A rule of thumb, labelled as one wherever it is printed.
 WITHDRAWAL_PERCENT = 4.0
+
+#: How to get a pay page cached. The TSP broker stops before fetching one
+#: unless its fund and both contribution percentages are set, so naming only
+#: rank and basd sends the operator round a loop.
+CACHE_COMMAND = (
+    "`stonksmith tsp -M tsp` with [TSP] fund, rank, basd, member_contribution "
+    "and agency_contribution set (0 for a percentage you do not contribute)"
+)
 
 SETUP_HINT = (
     "Add a [RETIREMENT] section to ~/.stonksmith/stonksmith.conf with at least "
@@ -183,12 +191,21 @@ def read_table(key: str, report: Report, root: Path) -> PayTable | None:
 
     if cached is None:
         report.fail(
-            f"No cached DFAS {key} pay table. Run `stonksmith tsp -M tsp` once "
-            "with [TSP] rank and basd set, which caches it."
+            f"No cached DFAS {key} pay table. Run {CACHE_COMMAND} once, "
+            "which caches it."
         )
         return None
 
-    html: str = cached.read_text(encoding="utf-8")
+    try:
+        html: str = cached.read_text(encoding="utf-8")
+
+    except (OSError, UnicodeDecodeError) as error:
+        report.fail(
+            f"{cached.name} could not be read ({error}). Delete it and run "
+            f"{CACHE_COMMAND} to cache a fresh copy."
+        )
+        return None
+
     rates: dict[str, dict[str, float]] = basic_pay_table(html=html)
     faults: list[str] = alignment_faults(html=html)
     took_effect: dt.date | None = effective_date(html=html)
@@ -202,8 +219,8 @@ def read_table(key: str, report: Report, root: Path) -> PayTable | None:
             else "states no effective date, so its raises cannot be counted"
         )
         report.fail(
-            f"{cached.name} {why}. Delete it and run `stonksmith tsp -M tsp` "
-            "to cache a fresh copy."
+            f"{cached.name} {why}. Delete it and run {CACHE_COMMAND} to cache "
+            "a fresh copy."
         )
         return None
 
@@ -406,6 +423,61 @@ class Contributions:
         return tsp + self.settings.monthly_contribution
 
 
+def working_months(today: dt.date, retire_on: dt.date) -> int:
+    """
+    Months paid from the current one up to the month before retirement.
+
+    Counted by calendar month rather than by completed anniversary months:
+    from 4 December to 1 June the member is paid for December through May,
+    which is six months, where completed months would say five and drop May's
+    contribution. Growth is applied the same whole-month way, which credits
+    the current month's growth in full -- a few days' return, stated in
+    docs/retirement.md rather than modelled.
+    :param today: The start of the projection
+    :param retire_on: The retirement date
+    :return: The number of contribution months, never negative
+    :rtype: int
+    """
+
+    months: int = (retire_on.year - today.year) * 12 + retire_on.month - today.month
+    return max(months, 0)
+
+
+def describe_history(career: Career, today: dt.date, report: Report) -> None:
+    """
+    Say when High-3 reaches back before today on a grade nobody stated.
+
+    A month before the earliest listed promotion is priced at today's grade.
+    That is right for the future and an assumption for the past: someone
+    promoted last year who retires next year has High-3 months they held at
+    the lower grade. Listing that earlier grade with its date of rank
+    corrects it, so the line says how.
+    :param career: The checked career
+    :param today: The date the projection starts from
+    :param report: Where the line goes
+    """
+
+    window: dt.date = add_months(
+        day=career.retire_on.replace(day=1), months=-HIGH_THREE_MONTHS
+    )
+
+    if window >= today.replace(day=1):
+        return
+
+    if any(step.effective <= window for step in career.promotions):
+        return
+
+    report.say(
+        mark="!",
+        text=(
+            f"High-3 starts {window:%Y-%m}, before today, and those months are "
+            f"priced at {career.grade} unless promotions says otherwise. If you "
+            "held a lower grade then, list it under [RETIREMENT] promotions with "
+            "its date of rank."
+        ),
+    )
+
+
 def describe_pension(pension: Pension, report: Report) -> None:
     """
     Print the pension and what it was built from.
@@ -539,6 +611,7 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
         table_year=table_year,
         raise_percent=settings.raise_percent,
     )
+    describe_history(career=career, today=today, report=report)
     describe_pension(pension=pension, report=report)
 
     start: float = retirement_portfolio(
@@ -554,7 +627,7 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     )
     balance: float = project_balance(
         start=start,
-        months=completed_months(start=today, end=career.retire_on),
+        months=working_months(today=today, retire_on=career.retire_on),
         annual_return=settings.return_percent,
         monthly_contribution=paid,
     )

@@ -27,6 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import stonksmith.etc.config as etc_config
 from config_isolation import UserConfigMixin
 from stonksmith.etc.config import RetirementSettings
 from stonksmith.etc.portfolio import AccountRow, Portfolio
@@ -37,6 +38,7 @@ from stonksmith.etc.retirement_report import (
     Report,
     build,
     pricer,
+    working_months,
 )
 from stonksmith.helpers.retirement import Promotion, grown
 
@@ -355,6 +357,63 @@ class Pricing(unittest.TestCase):
         # Month 0 is December, still a W-2; the promotion lands in month 1.
         self.assertAlmostEqual(paid(0), 100.0)
         self.assertAlmostEqual(paid(1), 200.0)
+
+
+class DamagedCache(_Cached):
+    config_body = CAREER
+
+    def test_a_page_that_is_not_text_fails_the_report_not_the_shell(self) -> None:
+        for page in self.root.iterdir():
+            page.write_bytes(b"\xff\xfe\x00not utf-8\x80")
+
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn("could not be read", self.text(report))
+
+
+class SetupHint(_Cached):
+    config_body = CAREER
+
+    def test_the_cache_hint_names_everything_the_broker_needs(self) -> None:
+        for page in self.root.iterdir():
+            page.unlink()
+
+        text = self.text(self.run_report())
+
+        for setting in ("fund", "member_contribution", "agency_contribution"):
+            self.assertIn(setting, text)
+
+
+class SoonAfterAPromotion(_Cached):
+    config_body = CAREER.replace("2030-06-01", "2028-06-01").replace(
+        "W3 | 2028-06-01", "W3 | 2026-06-01"
+    )
+
+    def test_a_past_window_on_an_unstated_grade_is_flagged(self) -> None:
+        text = self.text(self.run_report())
+
+        self.assertIn("High-3 starts 2025-06, before today", text)
+
+    def test_listing_the_earlier_grade_clears_the_warning(self) -> None:
+        etc_config.reset_config_cache()
+        path = Path(self._config_home.name) / "stonksmith.conf"
+        path.write_text(self.config_body + "    W2 | 2020-06-01\n")
+        etc_config.reset_config_cache()
+
+        text = self.text(self.run_report())
+
+        self.assertNotIn("before today", text)
+
+
+class Horizon(unittest.TestCase):
+    def test_the_month_before_retirement_still_gets_its_contribution(self) -> None:
+        # Paid December 2026 through May 2030: 42 months, where completed
+        # anniversary months would say 41 and drop May.
+        self.assertEqual(
+            working_months(today=dt.date(2026, 12, 4), retire_on=dt.date(2030, 6, 1)),
+            42,
+        )
 
 
 if __name__ == "__main__":

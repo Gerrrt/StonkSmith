@@ -18,8 +18,9 @@ Every figure above is synthetic.
 
 ## Setting it up
 
-1. Set `[TSP] rank` and `basd`. These are the same two settings the TSP broker
-   uses to estimate contributions.
+1. Set `[TSP] fund`, `rank`, `basd`, `member_contribution` and
+   `agency_contribution`. Use 0 for a percentage you do not contribute. The TSP
+   broker will not fetch a pay page without all five.
 2. Run `stonksmith tsp -M tsp` once. That caches the DFAS basic pay page for
    your grade family in `~/.stonksmith`, and the projection reads only that
    cache.
@@ -52,6 +53,17 @@ The benefit is the statutory formula: **multiplier × years of service × High-3
   month is priced at the grade you will hold and the service band you will be in
   on the first of that month.
 
+When the window reaches back before today, those past months are priced at
+today's grade unless `promotions` says otherwise, and the output warns about
+it. To correct it, list the grade you held then with its date of rank, even
+though it is in the past:
+
+```ini
+promotions =
+    W2 | 2022-06-01
+    W3 | 2026-06-01
+```
+
 The month-by-month pricing is the part a quick estimate gets wrong. A promotion
 18 months before retirement raises only the last 18 months of the window. If you
 price the whole pension at the final grade, you overstate it by the difference
@@ -78,7 +90,10 @@ two exceptions:
   that matches nothing is flagged, so a renamed account does not quietly slip
   back in.
 
-The total grows at `return_percent` a year, compounded monthly. Each month adds
+The total grows at `return_percent` a year, compounded monthly, over every
+calendar month from the current one to the month before retirement. The current
+month is counted whole, which credits a few days of growth the money has not
+had yet. Each month adds
 `[TSP] member_contribution` plus `agency_contribution` as a percentage of
 projected basic pay for the month being worked, plus `monthly_contribution`. A
 contribution percentage that does not parse fails the command rather than
