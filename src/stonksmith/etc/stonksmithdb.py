@@ -387,6 +387,35 @@ class StonkSmithDBMenu(cmd.Cmd):
         if report.failed:
             self.failed = True
 
+    def do_audit(self, line: str) -> None:
+        """
+        Show the mix across every account, what overlaps, and what it costs.
+
+        Config-driven like ``retirement``: [ALLOCATION] says what each fund is
+        and what it follows, [FEES] what each charges. No network, no login,
+        no setup and no config write -- it is in READ_ONLY_COMMANDS.
+
+        Exits non-zero only when a broker could not be read, because then
+        every share it prints is wrong. A finding is not a failure.
+        :param line: Unused
+        :return: None
+        """
+
+        del line
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.audit import run
+        from stonksmith.etc.portfolio import read_workspace
+
+        lines, failed = run(portfolio=read_workspace(workspace=self.workspace))
+
+        for text in lines:
+            print(text)
+
+        if failed:
+            self.failed = True
+
     def do_brief(self, line: str) -> None:
         """
         Render what has changed since the last brief, and open it.
@@ -1413,7 +1442,7 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: because the command was "only reading" would be the worse one again. Both
 #: are one-time and leave the data as it was; on a current, private workspace
 #: these commands change no file at all.
-READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement"})
+READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement", "audit"})
 
 #: Commands that start the way the read-only ones do -- no setup, no config
 #: write -- and keep a state file of their own. `alerts` records what it has
