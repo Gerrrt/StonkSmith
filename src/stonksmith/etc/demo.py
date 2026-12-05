@@ -49,6 +49,10 @@ FIXTURE_PAGE: Path = (
 )
 PAY_PAGE = "dfas-basic-pay-WO-2026.html"
 
+#: Dropped in a home the demo built, so --out can reuse its own directory
+#: while refusing anyone else's.
+MARKER = ".stonksmith-demo"
+
 #: Set in the child processes, so a nested call cannot re-home again.
 DEMO_ENV = "STONKSMITH_DEMO_HOME"
 
@@ -59,7 +63,7 @@ workspace = default
 [TSP]
 fund = {fund}
 rank = W2
-basd = 2012-06-01
+basd = {basd}
 member_contribution = 5
 agency_contribution = 5
 
@@ -95,15 +99,53 @@ expense_ratios =
     SPYM = 0.02
 
 [RETIREMENT]
-retire_on = 2032-06-01
+retire_on = {retire_on}
 plan = brs
 promotions =
-    W3 | 2027-06-01
-    W4 | 2031-06-01
+    W3 | {w3}
+    W4 | {w4}
 return_percent = 6
 exclude_accounts =
     manual / Kid Trump Account
 """
+
+
+@dataclass(frozen=True)
+class Career:
+    """The invented member's dates, placed around the day the demo runs."""
+
+    basd: dt.date
+    retire_on: dt.date
+    w3: dt.date
+    w4: dt.date
+
+    @classmethod
+    def around(cls, today: dt.date) -> Career:
+        """
+        A career sixteen years in on the day the demo runs.
+
+        Relative rather than fixed: the retirement command checks the stated
+        grade history against today's rank and refuses a date already past,
+        so fixed dates would make the demo fail the day the first promotion
+        came due -- on exactly the first look it exists for.
+        :param today: The run date
+        :return: Dates that are coherent with it
+        :rtype: Career
+        """
+
+        first: dt.date = today.replace(day=1)
+
+        def years_on(years: int, months: int = 0) -> dt.date:
+            index: int = first.year * 12 + first.month - 1 + years * 12 + months
+            return dt.date(index // 12, index % 12 + 1, 1)
+
+        basd: dt.date = years_on(-16)
+        return cls(
+            basd=basd,
+            retire_on=years_on(4),
+            w3=years_on(0, 6),
+            w4=years_on(3),
+        )
 
 
 @dataclass(frozen=True)
@@ -262,7 +304,18 @@ def seed_home(home: Path, through: dt.date) -> None:
     workspace: Path = root / "workspaces" / "default"
     workspace.mkdir(parents=True, exist_ok=True)
     config: Path = root / "stonksmith.conf"
-    config.write_text(CONFIG.format(fund=TSP_FUND), encoding="utf-8")
+    career: Career = Career.around(today=dt.datetime.now(tz=dt.UTC).date())
+    config.write_text(
+        CONFIG.format(
+            fund=TSP_FUND,
+            basd=career.basd,
+            retire_on=career.retire_on,
+            w3=career.w3,
+            w4=career.w4,
+        ),
+        encoding="utf-8",
+    )
+    (home / MARKER).write_text("Built by stonksmith-demo. Safe to delete.\n")
     config.chmod(0o600)
 
     # The retirement projection prices High-3 from the DFAS page the TSP broker
@@ -284,7 +337,19 @@ def run(home: Path, label: str, *args: str) -> int:
     :rtype: int
     """
 
-    env: dict[str, str] = {**os.environ, "HOME": str(home), DEMO_ENV: str(home)}
+    # HOME alone is POSIX. ntpath.expanduser() reads USERPROFILE, then
+    # HOMEDRIVE + HOMEPATH, and never HOME, so on Windows the children would
+    # resolve ~ to the operator's real profile and render their real
+    # portfolio under a banner calling it invented.
+    drive, tail = os.path.splitdrive(str(home))
+    env: dict[str, str] = {
+        **os.environ,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "HOMEDRIVE": drive,
+        "HOMEPATH": tail,
+        DEMO_ENV: str(home),
+    }
     print(f"\n$ {label}", flush=True)
     return subprocess.run(  # noqa: S603 -- fixed argv, this interpreter
         [sys.executable, "-m", *args], env=env, check=False
@@ -329,6 +394,16 @@ def main(argv: list[str] | None = None) -> int:
     home: Path = (
         asked.out or Path(tempfile.mkdtemp(prefix="stonksmith-demo-"))
     ).resolve()
+    if (home / ".stonksmith").exists() and not (home / MARKER).exists():
+        # Someone's real StonkSmith home -- `--out ~` is one keystroke away.
+        # Seeding would add invented accounts beside real ones and every
+        # command would then render both, under a banner calling it invented.
+        print(
+            f"[-] {home} already holds a StonkSmith home the demo did not build. "
+            "Pick an empty directory, or leave --out off for a temporary one."
+        )
+        return 1
+
     home.mkdir(parents=True, exist_ok=True)
     today: dt.date = dt.datetime.now(tz=dt.UTC).date()
     earlier: dt.date = today - dt.timedelta(days=BASELINE_DAYS_AGO)

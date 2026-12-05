@@ -21,7 +21,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from config_isolation import UserConfigMixin
-from stonksmith.etc.demo import ACCOUNTS, HISTORY_DAYS, main, seed_home
+from stonksmith.etc.demo import ACCOUNTS, HISTORY_DAYS, Career, main, seed_home
+from stonksmith.helpers.retirement import Promotion, grade_on
 
 
 class TheDemo(UserConfigMixin, unittest.TestCase):
@@ -73,6 +74,35 @@ class TheDemo(UserConfigMixin, unittest.TestCase):
         self.assertGreaterEqual(
             len({row.observed_on for row in portfolio.net_worth}), HISTORY_DAYS
         )
+
+    def test_a_real_stonksmith_home_is_refused(self) -> None:
+        real = self.home / ".stonksmith"
+        real.mkdir(parents=True)
+        (real / "stonksmith.conf").write_text("[STONKSMITH]\nworkspace = default\n")
+        captured = io.StringIO()
+
+        with redirect_stdout(captured):
+            status = main(["--out", str(self.home)])
+
+        self.assertEqual(status, 1)
+        self.assertIn("did not build", captured.getvalue())
+        self.assertEqual(sorted(p.name for p in real.iterdir()), ["stonksmith.conf"])
+
+    def test_the_career_is_coherent_whenever_the_demo_runs(self) -> None:
+        for today in (dt.date(2026, 12, 5), dt.date(2027, 6, 2), dt.date(2041, 2, 28)):
+            with self.subTest(today=today):
+                career = Career.around(today=today)
+                promotions = [
+                    Promotion(grade="W-3", effective=career.w3),
+                    Promotion(grade="W-4", effective=career.w4),
+                ]
+
+                self.assertEqual(
+                    grade_on(current="W-2", promotions=promotions, day=today), "W-2"
+                )
+                self.assertGreater(career.retire_on, career.w4)
+                self.assertGreater(career.w3, today)
+                self.assertEqual(career.retire_on.year - career.basd.year, 20)
 
 
 if __name__ == "__main__":
