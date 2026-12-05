@@ -15,6 +15,7 @@ lands everything inside the directory it was given.
 
 import datetime as dt
 import io
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -87,6 +88,33 @@ class TheDemo(UserConfigMixin, unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("did not build", captured.getvalue())
         self.assertEqual(sorted(p.name for p in real.iterdir()), ["stonksmith.conf"])
+
+    def test_a_rerun_starts_its_own_directory_over(self) -> None:
+        # A rerun on the same --out must not inherit the last run's state: a
+        # config whose career dates were relative to an earlier day, or today's
+        # snapshots and brief baseline, which leave both briefs with no news.
+        seed_home(home=self.home, through=dt.date(2020, 1, 1))
+        conf = self.home / ".stonksmith" / "stonksmith.conf"
+        # An earlier run's career, now past: retirement refuses a date gone by.
+        conf.write_text(
+            re.sub(r"retire_on = \S+", "retire_on = 2020-01-01", conf.read_text())
+        )
+        beside = self.home / "notes.txt"
+        beside.write_text("not the demo's")
+        captured = io.StringIO()
+
+        with redirect_stdout(captured):
+            status = main(["--out", str(self.home)])
+
+        self.assertEqual(status, 0, captured.getvalue())
+        self.assertNotIn("2020-01-01", conf.read_text())
+        self.assertTrue(beside.exists())
+
+        # The closing line names what the demo wrote, never the whole --out
+        # directory, which here holds a file of someone else's.
+        last = captured.getvalue().strip().splitlines()[-1]
+        self.assertIn(str(self.home / ".stonksmith"), last)
+        self.assertNotIn(f"Delete {self.home} ", last)
 
     def test_the_career_is_coherent_whenever_the_demo_runs(self) -> None:
         for today in (dt.date(2026, 12, 5), dt.date(2027, 6, 2), dt.date(2041, 2, 28)):

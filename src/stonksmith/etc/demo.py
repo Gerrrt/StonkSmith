@@ -394,7 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     home: Path = (
         asked.out or Path(tempfile.mkdtemp(prefix="stonksmith-demo-"))
     ).resolve()
-    if (home / ".stonksmith").exists() and not (home / MARKER).exists():
+    built: Path = home / ".stonksmith"
+    if built.exists() and not (home / MARKER).exists():
         # Someone's real StonkSmith home -- `--out ~` is one keystroke away.
         # Seeding would add invented accounts beside real ones and every
         # command would then render both, under a banner calling it invented.
@@ -403,6 +404,13 @@ def main(argv: list[str] | None = None) -> int:
             "Pick an empty directory, or leave --out off for a temporary one."
         )
         return 1
+
+    if built.exists():
+        # A directory the demo built before. Start it over rather than build on
+        # it: the config's career dates are relative to the run that wrote
+        # them, and today's snapshots and brief baseline from an earlier run
+        # would leave both briefs with nothing new to say.
+        shutil.rmtree(built)
 
     home.mkdir(parents=True, exist_ok=True)
     today: dt.date = dt.datetime.now(tz=dt.UTC).date()
@@ -448,7 +456,10 @@ def main(argv: list[str] | None = None) -> int:
     if reports:
         print(f"[+] The brief: {reports[-1]}")
 
-    print(f"[*] Everything above is invented. Delete {home} when done.")
+    # Name only what the demo wrote: --out may be a directory holding other
+    # things, so "delete the directory" is not ours to say.
+    leftovers: str = str(home) if asked.out is None else f"{built} and {home / MARKER}"
+    print(f"[*] Everything above is invented. Delete {leftovers} when done.")
     return 0 if not any(steps) else 1
 
 
