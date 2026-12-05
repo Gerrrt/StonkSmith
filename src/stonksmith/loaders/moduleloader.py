@@ -12,6 +12,7 @@ from typing import Any, cast
 from stonksmith.etc.context import BrokerDbProtocol, Context, ModuleProtocol
 from stonksmith.etc.logger import StonkSmithAdapter, _base_logger  # pyright: ignore
 from stonksmith.etc.paths import package_root, stonksmith_path
+from stonksmith.etc.permissions import unsafe_to_run
 from stonksmith.loaders.brokerloader import ModuleSpec
 
 
@@ -311,8 +312,9 @@ class ModuleLoader:
             return self._cache
 
         modules: dict[str, dict[str, str | Path | bool | list[str]]] | None = {}
+        bundled: Path = Path(package_root) / "modules"
         search_paths: list[Path] = [
-            Path(package_root) / "modules",
+            bundled,
             Path(stonksmith_path) / "modules",
         ]
 
@@ -322,6 +324,17 @@ class ModuleLoader:
                 # in the same order; iterdir(), like listdir(), promises none.
                 for file in sorted(path.iterdir()):
                     if _is_valid_module(filename=file.name):
+                        # Checked before get_module_info(), because reading a
+                        # module's name means executing it. The operator's own
+                        # root only; see BrokerLoader.get_brokers().
+                        reason: str | None = (
+                            None if path == bundled else unsafe_to_run(path=file)
+                        )
+
+                        if reason is not None:
+                            self.logger.error(msg=f"[-] Not loading {reason}")
+                            continue
+
                         data: (
                             dict[str, dict[str, str | Path | bool | list[str]]] | None
                         ) = self.get_module_info(module_path=file)

@@ -19,6 +19,8 @@ says so rather than implying otherwise.
 """
 
 import contextlib
+import os
+import stat
 from pathlib import Path
 
 #: A file only its owner may read or write.
@@ -63,3 +65,51 @@ def restrict_dir(path: Path) -> None:
 
     with contextlib.suppress(OSError):
         path.chmod(mode=OWNER_ONLY_DIR)
+
+
+def unsafe_to_run(path: Path) -> str | None:
+    """
+    Why a plugin file must not be executed, or None when it may be.
+
+    The loaders run every broker and module under ``~/.stonksmith``. The
+    directory modes above are what is meant to keep anyone else from putting
+    code there, and they are best-effort -- so before running a file, check
+    what the chmod was supposed to guarantee, the way OpenSSH's StrictModes
+    checks ``authorized_keys``: refuse it if the file or the directory holding
+    it is writable by group or others, or if either is owned by someone other
+    than the user running StonkSmith.
+
+    Only the file and its directory, not every ancestor: a home directory on a
+    shared machine is often group-readable by policy, and ``~/.stonksmith``
+    itself is covered because a plugin's directory sits inside it.
+    :param path: The plugin file about to be executed
+    :return: The reason to refuse it, or None
+    :rtype: str | None
+    """
+
+    getuid = getattr(os, "getuid", None)
+
+    # Windows has no owner uid or mode bits to check, and its ACLs are not
+    # something a mode test can read. The check is a POSIX hardening.
+    if getuid is None:
+        return None
+
+    uid: int = getuid()
+
+    for candidate in (path, path.parent):
+        try:
+            info = candidate.stat()
+
+        except OSError as e:
+            return f"{candidate} could not be checked ({e.strerror})"
+
+        if info.st_uid != uid:
+            return f"{candidate} is owned by uid {info.st_uid}, not by you"
+
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return (
+                f"{candidate} is writable by other users "
+                f"(mode {stat.S_IMODE(info.st_mode):o}); chmod go-w it to load it"
+            )
+
+    return None
