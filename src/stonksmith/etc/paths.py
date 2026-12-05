@@ -30,6 +30,9 @@ reports_path: Path = stonksmith_path / "reports"
 baseline_path: Path = stonksmith_path / "brief_baseline.json"
 #: What each held symbol pays per share, so the brief need not reach the network.
 dividends_path: Path = stonksmith_path / "dividends.json"
+#: Which alerts have been posted and when, so a standing one is not re-posted
+#: every night. Holds account keys, so it is written owner-only like the rest.
+alerts_path: Path = stonksmith_path / "alerts.json"
 token_path: Path = home_path / "token.json"
 creds_path: Path = home_path / "credentials.json"
 

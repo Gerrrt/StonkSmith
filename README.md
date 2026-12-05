@@ -416,6 +416,21 @@ It exits `1` when any account's as-of date is missing, unreadable or more than a
 week old. That is the one question a schedule cannot otherwise ask: every other
 step reports when it *breaks*, and none reports when it stops happening.
 
+Get a desktop notification when something needs you — a sharp portfolio or
+position move, an account gone stale, or an asset class past its drift band:
+
+```bash
+uv run stonksmithdb alerts        # post anything new
+uv run stonksmithdb alerts peek   # print what would be posted, record nothing
+uv run stonksmithdb alerts test   # check this machine can post at all
+```
+
+Thresholds live under `[ALERTS]`. A standing alert is posted once and then held
+for `repeat_days`, and the banner leaves out dollar amounts and account names
+unless `show_details` asks for them. The nightly agent runs it last;
+[*The alerts step*](docs/scheduling.md#the-alerts-step-is-the-one-that-reaches-a-person)
+is the record.
+
 Project a military retired pension beside the portfolio, from the published pay
 tables and nothing you type in dollars:
 

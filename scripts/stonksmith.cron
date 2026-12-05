@@ -113,7 +113,7 @@
 #   zero that reads like one.
 #
 # ---------------------------------------------------------------------------
-# The last entry asks whether anything has quietly stopped updating
+# The second-last entry asks whether anything has quietly stopped updating
 #
 #   `stonksmithdb stale` reads the databases and nothing else -- no login, no
 #   Sheets, no network -- and exits 1 when an account's As Of is missing,
@@ -125,6 +125,16 @@
 #   As Of, and a repriced Ally mark carries the *price's* date -- today's. The
 #   staleness there is in the units, which live somewhere this check does not
 #   look. A broker that stops reporting altogether is what this entry finds.
+#
+# ---------------------------------------------------------------------------
+# The last entry tells a person, rather than a mail spool
+#
+#   `stonksmithdb alerts` reads the same databases and posts one desktop
+#   notification when the portfolio or a position moved sharply, an account
+#   went stale, or an asset class drifted past its band. Each alert is posted
+#   once and then held for [ALERTS] repeat_days, so a standing problem is not a
+#   banner every night. Under cron on macOS it may have no GUI session to post
+#   into; the LaunchAgent does. docs/scheduling.md has the whole of it.
 #
 # ---------------------------------------------------------------------------
 # Before the first night
@@ -153,3 +163,4 @@ PATH=/usr/local/bin:/usr/bin:/bin
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
+57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts

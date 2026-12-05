@@ -11,6 +11,15 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb alerts` posts a desktop notification when something needs
+  you.** Four rules: the portfolio moving past `[ALERTS] portfolio_move`
+  percent on the Net Worth axis, a position's price moving past
+  `position_move`, an account gone stale, and an asset class outside
+  `[ALLOCATION] drift_band` of its target. A standing alert is posted once and
+  held for `repeat_days`. The banner carries no dollar amounts or account
+  names unless `show_details` is set, and the text reaches `osascript` as an
+  argument rather than as AppleScript source. The nightly agent runs it last.
+  See [*The alerts step*](docs/scheduling.md#the-alerts-step-is-the-one-that-reaches-a-person).
 - **`stonksmith-demo` runs the whole read-only path on an invented household.**
   One command builds a throwaway home with ninety days of made-up accounts and
   runs the brief, `stale` and `retirement` against it, with `HOME` pointed at
