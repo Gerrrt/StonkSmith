@@ -18,7 +18,7 @@ it is one of the `READ_ONLY_COMMANDS`.
 From the demo's invented household (`uv run stonksmith-demo`):
 
 ```
-[*] Mix: $165,995.64 in 5 funds across 4 accounts
+[*] Mix: $165,995.64 invested in 5 funds across 4 accounts
     US Stock                    $124,934.24   75.3%  target 60%, +15.3 points <- outside the band
     International Stock          $22,562.40   13.6%  target 20%, -6.4 points <- outside the band
     Bond                         $18,499.00   11.1%  target 20%, -8.9 points <- outside the band
@@ -27,10 +27,10 @@ From the demo's invented household (`uv run stonksmith-demo`):
     L 2050           $49,998.00   30.1%  in 1 account
     ...
 [*] Overlap: 1 index held under more than one symbol
-    US Stock Market: $74,936.24, 45.1% of the portfolio, as VTI (0.03%), SPYM (0.02%)
+    US Stock Market: $74,936.24, 45.1% of what is invested, as VTI (0.03%), SPYM (0.02%)
       $22.29/yr in fees; $14.99/yr at SPYM's 0.02%
     VTI is held in: Joint Brokerage, 529 Plan
-[*] Fees: $39.12/yr, 0.034% weighted, over 69.9% of the money
+[*] Fees: $39.12/yr, 0.034% weighted, over 69.9% of what is invested
 [+] 0 funds above 0.25% ([FEES] flag_above)
 [-] No stated ratio, so not in the figure above: $49,998.00 in L 2050
 ```
@@ -40,6 +40,11 @@ From the demo's invented household (`uv run stonksmith-demo`):
 symbol missing from `asset_classes` is *named*, rather than left inside an
 `(unclassified)` row whose size says nothing about what to add. Under it, the largest
 funds summed across accounts — the concentration a class table hides.
+
+Every share is of what the positions are worth. Cash sitting in an account balance and
+in no position is named on its own line under the total rather than folded in, the
+same split the brief's value tile makes. Accounts are counted by identity, so two
+accounts an alias gave one name are still two.
 
 **Overlap** is two different things, reported apart:
 
@@ -52,7 +57,7 @@ funds summed across accounts — the concentration a class table hides.
 
 **Fees** are dollars a year, value-weighted, over the funds with a stated
 `[FEES] expense_ratios` line. A fund with none is listed as unpriced rather than priced
-at zero, and the total says what share of the money it covers — a fund nobody looked up
+at zero, and the total says what share of the invested money it covers — a fund nobody looked up
 is not a free fund. A fund above `[FEES] flag_above` is named, largest annual cost first.
 
 ## Configuring it

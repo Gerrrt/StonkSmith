@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 #: What a holding with no symbol is called, as the brief calls it.
 NO_SYMBOL: str = "(no symbol)"
 
+#: The smallest gap between the accounts and their positions worth a line.
+CENT: float = 0.005
+
 #: How many of the largest holdings the mix names by symbol.
 TOP_HOLDINGS: int = 5
 
@@ -56,7 +59,9 @@ class Holding:
     symbol: str
     value: float
 
-    #: Every account holding it, by display name, in the order first seen.
+    #: Every account holding it, by display name, in the order first seen. One
+    #: entry per account *identity* -- (broker, account key) -- so two accounts
+    #: an alias gave one name are two entries here, and the name may repeat.
     accounts: tuple[str, ...]
     asset_class: str = UNCLASSIFIED
 
@@ -103,9 +108,16 @@ class Overlap:
 class Audit:
     """Everything the audit found, ready to print."""
 
-    #: What the positions are worth, in the one currency audited.
+    #: What the positions are worth, in the one currency audited. Every share
+    #: the audit prints is of this figure, and says so.
     invested: float
     currency: str
+
+    #: What the accounts say the money is. Differs from ``invested`` by cash
+    #: sitting in a balance and in no position, which is stated rather than
+    #: folded into shares that would otherwise silently leave it out.
+    total: float
+    account_count: int
     holdings: tuple[Holding, ...]
     mix: tuple[Allocation, ...]
     band: float
@@ -188,22 +200,25 @@ def by_symbol(
     """
 
     values: dict[str, float] = {}
-    accounts: dict[str, list[str]] = {}
+
+    # Keyed on identity, not on the display name: two accounts can share a
+    # name -- an alias can give them one on purpose -- and deduplicating by it
+    # would report a fund held in both as held in one.
+    accounts: dict[str, dict[tuple[str, str], str]] = {}
 
     for row in rows:
         symbol: str = row.symbol or NO_SYMBOL
         values[symbol] = values.get(symbol, 0.0) + (row.value or 0.0)
-        named: list[str] = accounts.setdefault(symbol, [])
-
-        if row.account not in named:
-            named.append(row.account)
+        accounts.setdefault(symbol, {}).setdefault(
+            (row.broker, row.account_key), row.account
+        )
 
     return sorted(
         (
             Holding(
                 symbol=symbol,
                 value=value,
-                accounts=tuple(accounts[symbol]),
+                accounts=tuple(accounts[symbol].values()),
                 asset_class=classes.get(symbol, UNCLASSIFIED),
                 tracks=tracks.get(symbol),
                 ratio=ratios.get(symbol),
@@ -295,11 +310,16 @@ def build_audit(
         rows=rows, classes=classes, tracks=tracks, ratios=ratios
     )
     invested: float = sum(held.value for held in holdings)
+    # Accounts holding a summable position, counted by identity for the
+    # reason by_symbol keys on it.
+    identities: set[tuple[str, str]] = {(row.broker, row.account_key) for row in rows}
     priced: list[Holding] = [held for held in holdings if held.ratio is not None]
 
     return Audit(
         invested=invested,
         currency=currency,
+        total=portfolio.total(currency=currency),
+        account_count=len(identities),
         holdings=tuple(holdings),
         # No baseline: the audit is a snapshot, and the drift it reports is
         # against the targets rather than against an earlier morning.
@@ -363,11 +383,30 @@ def _mix_lines(audit: Audit) -> list[str]:
 
     lines: list[str] = [
         (
-            f"[*] Mix: {_money(audit.invested)} in {len(audit.holdings)} funds "
-            f"across {len({a for held in audit.holdings for a in held.accounts})} "
-            "accounts"
+            f"[*] Mix: {_money(audit.invested)} invested in "
+            f"{len(audit.holdings)} funds across {audit.account_count} accounts"
         )
     ]
+
+    # Every share below is of what is invested, and the cash beside it is
+    # named rather than folded in: a share over the account total would read
+    # as an underweight in every class the more cash was waiting, and a share
+    # over the positions alone that never mentioned the cash would add to 100%
+    # of a figure that is not the portfolio. The brief's value tile makes the
+    # same distinction, in the same words.
+    gap: float = audit.total - audit.invested
+
+    if gap >= CENT:
+        lines.append(
+            f"[*] Plus {_money(gap)} in the accounts and in no position; "
+            "the shares below are of what is invested."
+        )
+
+    elif gap <= -CENT:
+        lines.append(
+            f"[*] Less {_money(-gap)} borrowed against the positions; "
+            "the shares below are of what is invested."
+        )
 
     if not audit.mix:
         lines.append(
@@ -398,7 +437,10 @@ def _mix_lines(audit: Audit) -> list[str]:
         if held.asset_class == UNCLASSIFIED and held.symbol != NO_SYMBOL
     ]
 
-    if audit.mix and unclassified:
+    # Whether or not any class is declared. With none, this is every symbol,
+    # which is the list somebody setting the table up needs; the largest-funds
+    # list below stops at five and would leave the rest unnamed.
+    if unclassified:
         lines.append(
             "[-] Not in [ALLOCATION] asset_classes: "
             + ", ".join(held.symbol for held in unclassified)
@@ -441,7 +483,7 @@ def _overlap_lines(audit: Audit) -> list[str]:
     for overlap in audit.overlaps:
         lines.append(
             f"    {overlap.index}: {_money(overlap.value)}, {_pct(overlap.share)} "
-            "of the portfolio, as "
+            "of what is invested, as "
             + ", ".join(
                 f"{held.symbol} ({'?' if held.ratio is None else f'{held.ratio:g}%'})"
                 for held in overlap.holdings
@@ -483,7 +525,7 @@ def _fee_lines(audit: Audit) -> list[str]:
         lines = [
             (
                 f"[*] Fees: {_money(audit.fee)}/yr, {ratio:.3f}% weighted, over "
-                f"{_pct(covered)} of the money"
+                f"{_pct(covered)} of what is invested"
             )
         ]
 
@@ -517,14 +559,20 @@ def report(audit: Audit) -> list[str]:
     :rtype: list[str]
     """
 
-    if not audit.holdings:
-        return [
+    # Not an early return: the lines after this block are the reason there is
+    # nothing to audit -- a broker that would not open, or every position in
+    # another currency -- and an empty workspace that hid them would tell the
+    # operator to run a broker that already ran.
+    lines: list[str] = (
+        [*_mix_lines(audit), *_overlap_lines(audit), *_fee_lines(audit)]
+        if audit.holdings
+        else [
             "[-] No positions to audit"
-            + (f" in {audit.currency}" if audit.skipped else "")
-            + "; run a broker first."
+            + (f" in {audit.currency}" if audit.skipped or audit.unreadable else "")
+            + ("" if audit.skipped or audit.unreadable else "; run a broker first")
+            + "."
         ]
-
-    lines: list[str] = [*_mix_lines(audit), *_overlap_lines(audit), *_fee_lines(audit)]
+    )
 
     if audit.skipped:
         lines.append(

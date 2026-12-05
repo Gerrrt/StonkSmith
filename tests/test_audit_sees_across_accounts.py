@@ -21,6 +21,8 @@ So the invariants here are about what is *named*:
   an "(unclassified)" total;
 * a position in another currency or with no value is counted as left out
   rather than added at face value or as nothing;
+* two accounts sharing a display name are two accounts, and cash sitting in a
+  balance is named beside shares that are explicitly of what is invested;
 * a broker that would not open fails the command, because every share printed
   is then wrong -- and a finding alone does not.
 """
@@ -30,7 +32,7 @@ import unittest
 from config_isolation import UserConfigMixin
 from stonksmith.etc.audit import NO_SYMBOL, build_audit, report, run
 from stonksmith.etc.config import DEFAULT_FEE_FLAG, get_fee_flag, get_index_tracking
-from stonksmith.etc.portfolio import HoldingRow, Portfolio
+from stonksmith.etc.portfolio import AccountRow, HoldingRow, Portfolio
 
 
 def held(
@@ -39,6 +41,7 @@ def held(
     account: str = "Brokerage",
     broker: str = "snaptrade",
     currency: str = "USD",
+    key: str | None = None,
 ) -> HoldingRow:
     """One position, with only what the audit reads filled in."""
 
@@ -46,7 +49,7 @@ def held(
         broker=broker,
         source=broker,
         account=account,
-        account_key=f"{broker}-{account}",
+        account_key=key or f"{broker}-{account}",
         symbol=symbol,
         units=1.0,
         value=value,
@@ -129,6 +132,41 @@ class OneIndexUnderSeveralSymbols(unittest.TestCase):
         self.assertIn("[ALLOCATION] tracks", "\n".join(report(result)))
 
 
+class AccountsAndCash(unittest.TestCase):
+    def test_two_accounts_sharing_a_name_are_two_accounts(self) -> None:
+        # Two 529s an alias named alike, one per child.
+        portfolio = Portfolio(
+            holdings=(
+                held("VTI", 100.0, account="529 Plan", key="529-a"),
+                held("VTI", 100.0, account="529 Plan", key="529-b"),
+            )
+        )
+        result = audit(portfolio)
+
+        self.assertEqual(result.account_count, 2)
+        self.assertEqual([h.symbol for h in result.spread], ["VTI"])
+        self.assertIn("across 2 accounts", "\n".join(report(result)))
+
+    def test_cash_in_a_balance_is_named_beside_the_shares(self) -> None:
+        portfolio = Portfolio(
+            accounts=(
+                AccountRow(
+                    broker="snaptrade",
+                    source="snaptrade",
+                    account="Brokerage",
+                    account_key="snaptrade-Brokerage",
+                    value=100.0,
+                ),
+            ),
+            holdings=(held("VTI", 70.0),),
+        )
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertIn("Plus $30.00 in the accounts and in no position", lines)
+        self.assertIn("100.0% of what is invested", lines)
+        self.assertNotIn("of the money", lines)
+
+
 class FeesCoverOnlyWhatWasStated(unittest.TestCase):
     def test_an_unpriced_fund_is_listed_and_not_priced_at_zero(self) -> None:
         result = audit()
@@ -180,6 +218,14 @@ class TheMixNamesWhatItCannotPlace(unittest.TestCase):
 
         self.assertIn("add up to 80%, not 100%", lines)
 
+    def test_unclassified_symbols_are_named_with_no_classes_declared(self) -> None:
+        lines = "\n".join(report(audit(classes={})))
+
+        self.assertIn("No asset classes declared", lines)
+        self.assertIn("Not in [ALLOCATION] asset_classes: FXAIX", lines)
+        # Seven symbols, so two fall below the largest-five list.
+        self.assertIn("C Fund", lines.split("Not in [ALLOCATION]")[1])
+
     def test_a_position_with_no_symbol_is_kept_under_its_own_name(self) -> None:
         portfolio = Portfolio(holdings=(held(None, 100.0),))
 
@@ -206,6 +252,18 @@ class WhatCannotBeSummedIsCounted(unittest.TestCase):
             report(audit(Portfolio())),
             ["[-] No positions to audit; run a broker first."],
         )
+
+    def test_nothing_left_to_audit_still_says_why(self) -> None:
+        portfolio = Portfolio(
+            holdings=(held("XIC", 1000.0, currency="CAD"),),
+            unreadable=(("tsp", "database is locked"),),
+        )
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertIn("No positions to audit in USD.", lines)
+        self.assertIn("1 position left out", lines)
+        self.assertIn("tsp (database is locked) could not be read", lines)
+        self.assertNotIn("run a broker first", lines)
 
 
 class TheCommand(UserConfigMixin, unittest.TestCase):
