@@ -114,6 +114,16 @@ response sizes from the header rather than by reading the body, and print only
 keys plus values that look like machine-readable codes. `names_a_code()` matches
 whole words specifically so that `passcode` never reaches a log.
 
+**Backups are encrypted to a key this machine does not hold.**
+`stonksmithdb backup` packs every workspace's databases and the config into one
+archive encrypted with age to the X25519 public keys in `[BACKUP] recipients`.
+The private key is needed only to restore and is meant to live off the machine,
+so neither the nightly agent nor anybody who takes the laptop can open an
+archive. Databases are snapshotted read-only, compacted in memory so the archive
+carries no freed pages, and nothing in the clear is written to disk. A restore
+writes new workspaces and overwrites nothing. Keyring secrets are not in the
+archive. See [`docs/backups.md`](docs/backups.md).
+
 **Secrets shown on screen are masked.** `process_secret()` returns eight
 asterisks unless *both* audit mode is on and a positive reveal count is set, and
 `get_audit_mode()` returns `False` on a malformed value rather than raising —
@@ -156,6 +166,23 @@ residue; a fresh workspace on an encrypted volume is the belt-and-braces answer.
 migration actually moves a secret, and yours already did — so it will never fire
 again for you. Run `vacuum` in `stonksmithdb`, which rebuilds every database in
 the workspace. That is what it is for.
+
+### A backup proves what it holds, not who made it
+
+age authenticates a ciphertext but not its author, and the recipient is a public
+key by design. Anyone holding it can make an archive that decrypts with your
+identity, and anyone who can write to the backup directory can put one where
+`backup restore` will pick it as the newest.
+
+The archive is handled as hostile for that reason. Member names come from a
+closed set, so nothing is extracted by tarfile and links are refused. Sizes are
+bounded, every member must match the manifest's SHA-256, databases open in
+SQLite's defensive mode, and a restore writes only new directories. A
+well-formed forgery still restores as an extra workspace beside the real one.
+
+*If it matters to you:* keep `[BACKUP] directory` somewhere only you can write,
+and read the drill's live row counts, which are what makes a stranger's archive
+stand out.
 
 ### `-p` on the command line
 

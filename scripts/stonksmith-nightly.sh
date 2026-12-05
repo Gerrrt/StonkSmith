@@ -2,14 +2,14 @@
 # The nightly run, as one script, for launchd.
 #
 # scripts/stonksmith.cron is the same schedule for cron. Both exist because on
-# macOS cron is the wrong one: two of these eight steps read a secret from the
+# macOS cron is the wrong one: two of these nine steps read a secret from the
 # login keychain, and a cron job runs outside the GUI session, where that
 # keychain is not visible. The secret comes back empty rather than erroring, so
 # SnapTrade reports no consumer key and Schwab 529 fails a login as though the
 # password were wrong. A LaunchAgent bootstrapped into the GUI session can read
 # it. docs/scheduling.md has the whole story.
 #
-# Two things fall out of being a script rather than eight crontab lines.
+# Two things fall out of being a script rather than nine crontab lines.
 #
 #   The steps run in sequence, so "the sheet after every broker, the freshness
 #   check after the sheet" is what actually happens rather than what staggered
@@ -29,7 +29,7 @@
 #
 # A failing step does not stop the ones after it -- a broker that cannot log in
 # should not cost you the sheet. The script exits non-zero if any step did, so
-# launchd and the log see a failure even when it was the second of eight.
+# launchd and the log see a failure even when it was the second of nine.
 
 set -u
 
@@ -49,7 +49,7 @@ repo=$(CDPATH= cd "$script_dir/.." && pwd)
 cd "$repo" || exit 1
 
 # The check a wrong answer above cannot survive. Cheaper than discovering it
-# from eight identical `uv run` failures.
+# from nine identical `uv run` failures.
 if [ ! -f pyproject.toml ]; then
     echo "Not a StonkSmith checkout: no pyproject.toml in $repo" >&2
     exit 1
@@ -80,6 +80,11 @@ run uv run stonksmithdb sheet
 # whose failure costs a number rather than the morning.
 run uv run stonksmithdb dividends
 run uv run stonksmithdb stale
+# After every step that writes a database, so the archive holds tonight. It
+# reads each one through a read-only URI and writes only the archive, encrypted
+# to [BACKUP] recipients; with none set it says so and exits 0, so an operator
+# who has not opted in does not get a failing night for it.
+run uv run stonksmithdb backup
 # Last, after stale, so it reports on what every step above left behind. It
 # posts a notification, which is why it runs from this agent's GUI session
 # rather than from cron, and it posts a standing alert once rather than nightly.

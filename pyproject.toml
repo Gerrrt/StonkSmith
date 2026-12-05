@@ -21,6 +21,9 @@ dependencies = [
     "sqlalchemy>=2.0.51",
     "tabulate>=0.9",
     "termcolor>=2.4",
+    # age encryption for `stonksmithdb backup`. Bindings to the Rust age crate,
+    # so archives open with the plain `age` CLI when StonkSmith is not around.
+    "pyrage>=1.4.0",
 ]
 description = "A tool that aggregates investment account data, written in python."
 name = "stonksmith"
@@ -220,6 +223,9 @@ max-complexity = 12
 ]
 
 [tool.ty.environment]
+# typings/ holds stubs for pyrage, which ships a compiled module and none of
+# its own. Checked only by ty; nothing there is installed or shipped.
+extra-paths = [ "./typings" ]
 root = [ "./src" ]
 
 [tool.ty.src]

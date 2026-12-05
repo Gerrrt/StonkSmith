@@ -204,6 +204,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
+56 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb backup
 57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
 ```
 
@@ -228,7 +229,7 @@ fails takes its entry with it, through the `&&`. So a wrong path fails every ent
 same way and on the same first night as a wrong `PATH`, while looking nothing like it in
 the mail. From inside the checkout,
 `sed -i '' "/^[0-9]/ s|cd ~/StonkSmith|cd $PWD|" scripts/stonksmith.cron` rewrites all
-eight; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
+nine; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
 only lines beginning with a minute — without it the command also rewrites the comment in
 that file which documents the command, and the instruction destroys itself the first time
 anybody follows it. Both of these are loud failures rather than quiet ones, which is the
@@ -308,10 +309,10 @@ missed job on wake, where cron simply skips it — on a laptop that is shut at
 is the agent and
 [`scripts/stonksmith-nightly.sh`](../scripts/stonksmith-nightly.sh) is what it
 runs; both carry their own install notes. Two things follow from being a script
-rather than eight crontab lines: the steps run in sequence, so the sheet really
+rather than nine crontab lines: the steps run in sequence, so the sheet really
 does follow every broker and nothing can collide in the same second, and the
 script finds its own checkout instead of naming one. `tests/test_cron_artifact.py`
-holds it to the same eight commands in the same order as the crontab.
+holds it to the same nine commands in the same order as the crontab.
 
 **Test it without waiting for the evening.** `launchctl kickstart -p
 gui/$(id -u)/com.stonksmith.nightly` runs it now, in the context it will really
@@ -406,6 +407,18 @@ Three things it counts as stale, and the third is the one worth knowing about:
   is reported too rather than quietly trimmed: nothing trims it on the tab either, so
   accepting it here would have the panel call that account stale while this called it
   fresh, and the two agreeing is the point.
+
+### The backup step runs after the writes
+
+`stonksmithdb backup` comes after every step that writes a database, so the
+archive holds tonight's numbers. It reads each database through a read-only URI,
+writes only an archive encrypted to `[BACKUP] recipients`, and prunes by
+`keep_daily`, `keep_weekly` and `keep_monthly`. It needs no secret, so it works
+the same under cron and under launchd. Until a recipient is set it says nothing
+was backed up and exits `0`. It exits `1` when a database could not be read, and
+that run does not prune. [`docs/backups.md`](backups.md) has the key handling,
+retention and the restore drill. The drill is a monthly job for a person with
+the key, not for this agent.
 
 ### The alerts step is the one that reaches a person
 
