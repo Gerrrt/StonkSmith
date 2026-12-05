@@ -74,6 +74,7 @@ Security = "https://github.com/Gerrrt/StonkSmith/blob/main/SECURITY.md"
 [project.scripts]
 stonksmith = "stonksmith.main:cli_entry"
 stonksmithdb = "stonksmith.etc.stonksmithdb:main"
+stonksmith-demo = "stonksmith.etc.demo:main"
 
 [dependency-groups]
 dev = [

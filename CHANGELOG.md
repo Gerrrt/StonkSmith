@@ -11,6 +11,11 @@ the two disagree.
 
 ### Added
 
+- **`stonksmith-demo` runs the whole read-only path on an invented household.**
+  One command builds a throwaway home with ninety days of made-up accounts and
+  runs the brief, `stale` and `retirement` against it, with `HOME` pointed at
+  that directory so nothing real is read or written. The README now opens with
+  its brief and a short list of the engineering choices behind it.
 - **Manual accounts can state a recurring deposit.** `[MANUAL] contributions`
   takes one `Name | amount | day` per line, and every deposit since the unit
   count was true is priced at the close on the day it posted and written as its

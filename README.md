@@ -123,6 +123,45 @@ five apps between them will not.
 
 **ONE SHEET TO RULE THEM ALL!**
 
+<p align="center">
+  <img src="docs/images/brief-demo.png" alt="The morning brief, rendered from the demo's invented household" width="720">
+</p>
+<p align="center"><sub>The morning brief, from <code>stonksmith-demo</code>. Every figure is invented.</sub></p>
+
+### See it in ten seconds
+
+No brokerage login, no Google account, no real data:
+
+```bash
+git clone https://github.com/Gerrrt/StonkSmith.git && cd StonkSmith
+uv run stonksmith-demo
+```
+
+That builds a throwaway home directory, fills it with ninety days of an invented
+household's accounts (a brokerage, a TSP, a 529 and a child's Trump Account), and
+runs the morning brief, the freshness check and the retirement projection
+against it. It points `HOME` at that directory for every step, so it never reads
+or writes your own `~/.stonksmith`. Pass `--out DIR` to keep it somewhere
+specific; the path to the rendered brief is printed at the end.
+
+### Engineering highlights
+
+- **Fails loudly rather than guessing.** Every report names what it could not
+  read, price or parse instead of counting it as zero. The retirement projection
+  alone refuses a dozen inputs that would otherwise print a confident wrong
+  number. See [`docs/retirement.md`](docs/retirement.md).
+- **Threat-modelled.** [`docs/threat-model.md`](docs/threat-model.md) maps assets,
+  adversaries and trust boundaries to controls, STRIDE by component.
+- **Secrets in the OS keyring, data owner-only.** Credentials never touch the
+  databases or config. Every file StonkSmith writes is `0600`, every directory
+  `0700`, and the rendered brief carries a `default-src 'none'`
+  Content-Security-Policy.
+- **Supply chain checked on every push.** `pip-audit` over every package in
+  `uv.lock`, CodeQL, and Ruff's Bandit-derived `S` rules on all source.
+- **A test suite that pins behaviour, not lines.** Over 2,000 tests at 90%+
+  coverage, each file named for the invariant it holds, including one that
+  stops a real household's figures from ever re-entering the repository.
+
 ### Project structure
 
 ```text
@@ -241,7 +280,7 @@ below.
 
 ### Installation
 
-From PyPI, which gets you the two console scripts and nothing else:
+From PyPI, which gets you the three console scripts and nothing else:
 
 ```bash
 uv tool install stonksmith
