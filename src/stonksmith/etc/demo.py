@@ -107,6 +107,8 @@ promotions =
 return_percent = 6
 exclude_accounts =
     manual / Kid Trump Account
+disability_percent = 40
+medical_retire_on = {medical_on}
 """
 
 
@@ -118,6 +120,9 @@ class Career:
     retire_on: dt.date
     w3: dt.date
     w4: dt.date
+    #: A medical retirement a year short of twenty, to set beside the
+    #: regular one.
+    medical_on: dt.date
 
     @classmethod
     def around(cls, today: dt.date) -> Career:
@@ -145,6 +150,7 @@ class Career:
             retire_on=years_on(4),
             w3=years_on(0, 6),
             w4=years_on(3),
+            medical_on=years_on(3),
         )
 
 
@@ -312,6 +318,7 @@ def seed_home(home: Path, through: dt.date) -> None:
             retire_on=career.retire_on,
             w3=career.w3,
             w4=career.w4,
+            medical_on=career.medical_on,
         ),
         encoding="utf-8",
     )

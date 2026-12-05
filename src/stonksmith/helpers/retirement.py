@@ -27,6 +27,15 @@ hides its assumptions is one nobody can check:
   reserve time are not modelled.
 * **Months are whole.** Pay is looked up on the first of each month, and
   service is counted in completed months, the way a retirement order counts it.
+
+**A medical retirement is the same High-3 with a different percentage.** Under
+10 U.S.C. 1401, Formula No. 1, a member retired for disability under chapter 61
+takes the greater of the plan's multiplier times years of service or the DoD
+disability rating, and neither may exceed 75% of the pay base. Since the 2016
+NDAA (Pub. L. 114-92) that multiplier is the one section 1409 sets, so 2.0%
+under BRS and 2.5% under legacy High-3 -- not a flat 2.5% for everyone, which
+is what a lot of older material still says. A member on the temporary
+disability retired list is paid at least 50% while on it.
 """
 
 import datetime as dt
@@ -41,6 +50,18 @@ MULTIPLIERS: dict[str, float] = {"brs": 2.0, "high3": 2.5}
 
 #: Fewest years that earn a regular active-duty retirement.
 MINIMUM_YEARS = 20
+
+#: Most of the pay base a retirement can pay, disability or longevity alike.
+#: 10 U.S.C. 1401, Formula No. 1, column 2.
+DISABILITY_CAP = 75.0
+
+#: Least of the pay base paid while on the temporary disability retired list.
+#: 10 U.S.C. 1401, Formula No. 2, column 3.
+TDRL_FLOOR = 50.0
+
+#: Lowest DoD rating that retires a member short of twenty years. Below it the
+#: member is separated with severance pay instead. 10 U.S.C. 1201(b)(3).
+MINIMUM_RATING = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +102,90 @@ class Pension:
         """Whether the service reaches a regular retirement at all."""
 
         return self.months_of_service >= MINIMUM_YEARS * 12
+
+
+@dataclass(frozen=True, slots=True)
+class MedicalPension:
+    """
+    A chapter 61 disability retirement, built on the same High-3 as a regular one.
+
+    The longevity half is a Pension at the medical retirement date: its High-3
+    and its years of service are exactly what a regular retirement on that day
+    would use. Only the percentage applied to High-3 differs.
+    """
+
+    longevity: Pension
+    #: The DoD (not VA) disability rating, in percent.
+    rating: float
+    #: Whether the member is placed on the temporary disability retired list.
+    tdrl: bool
+
+    @property
+    def service_percent(self) -> float:
+        """Plan multiplier times years of service, before the cap."""
+
+        return self.longevity.multiplier * self.longevity.years_of_service
+
+    @property
+    def floor(self) -> float:
+        """The least share paid regardless of rating or service."""
+
+        return TDRL_FLOOR if self.tdrl else 0.0
+
+    @property
+    def percent(self) -> float:
+        """The share of High-3 paid: the greater basis, floored on TDRL, capped."""
+
+        return min(max(self.service_percent, self.rating, self.floor), DISABILITY_CAP)
+
+    @property
+    def basis(self) -> str:
+        """Which rule set the percentage, for the line that prints it."""
+
+        earned: float = max(self.service_percent, self.rating)
+
+        if max(earned, self.floor) > DISABILITY_CAP:
+            return "the 75% cap"
+
+        if self.floor > earned:
+            return "the TDRL floor"
+
+        return "the rating" if self.rating >= self.service_percent else "service"
+
+    @property
+    def monthly(self) -> float:
+        """The gross monthly benefit, before any VA offset, tax or SBP premium."""
+
+        return self.longevity.high_three * self.percent / 100
+
+    @property
+    def eligible(self) -> bool:
+        """
+        Whether this is a retirement at all, rather than severance.
+
+        A rating of 30% retires a member at any length of service; twenty years
+        retires one at any rating. Short of both, chapter 61 separates with a
+        lump sum, which this does not project.
+        """
+
+        return self.rating >= MINIMUM_RATING or self.longevity.eligible
+
+
+def medical_pension(longevity: Pension, rating: float, tdrl: bool) -> MedicalPension:
+    """
+    A disability retirement on the same date and High-3 as a regular projection.
+    :param longevity: The regular projection at the medical retirement date
+    :param rating: The DoD disability rating, 0 to 100
+    :param tdrl: Whether the member goes to the temporary disability retired list
+    :return: The disability pension
+    :rtype: MedicalPension
+    :raises ValueError: on a rating outside 0 to 100
+    """
+
+    if not 0 <= rating <= 100:
+        raise ValueError(f"A disability rating is 0 to 100, not {rating:g}")
+
+    return MedicalPension(longevity=longevity, rating=rating, tdrl=tdrl)
 
 
 def add_months(day: dt.date, months: int) -> dt.date:

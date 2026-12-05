@@ -423,8 +423,9 @@ tables and nothing you type in dollars:
 uv run stonksmithdb retirement
 ```
 
-Set `[RETIREMENT] retire_on` first. What it computes, and every assumption it
-prints, is [`docs/retirement.md`](docs/retirement.md).
+Set `[RETIREMENT] retire_on` first. Add `disability_percent` to set a medical
+retirement beside it. What it computes, and every assumption it prints, is
+[`docs/retirement.md`](docs/retirement.md).
 
 ### The sheet
 

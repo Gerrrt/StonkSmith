@@ -114,6 +114,71 @@ that will not open, an account with no balance recorded, or an account in a
 currency other than dollars. List an account you mean to leave out in
 `exclude_accounts`. A `retire_on` that is not in the future also fails.
 
+## A medical retirement
+
+Set `disability_percent` to project a disability retirement under chapter 61
+beside the regular one. It is off until you do.
+
+```ini
+[RETIREMENT]
+retire_on = 2032-06-01
+plan = high3
+disability_percent = 40
+medical_retire_on = 2029-06-01
+```
+
+```text
+[*] Medical retirement on 2029-06-01, 40% DoD rating: greater of 2.5% x 21.00 years (52.50%) or the rating, capped at 75%. 52.50% of High-3 $8,402.11/mo, set by service.
+[+] Medical pension from 2029-06-01: $4,411.11/mo, $52,933.32/yr (gross, nominal, before any VA offset)
+[+] Medical: portfolio $180,214.55 by 2029-06-01; together $60,141.90/yr at a 4% withdrawal
+[*] Medical against regular: $9,812.40/yr less pension, starting 36 months earlier.
+[*] By 2032-06-01 the medical path has drawn $158,799.96 of pension, and its portfolio is $214,640.50 with nothing paid in after 2029-06-01.
+```
+
+Every figure above is synthetic.
+
+The benefit is 10 U.S.C. 1401, Formula No. 1: **the greater of the plan's
+multiplier × years of service, or the DoD disability rating, × High-3, capped at
+75%.**
+
+- **The multiplier is the plan's.** 2.5% under legacy High-3 and 2.0% under BRS.
+  Older material often says 2.5% for every disability retirement, but the 2016
+  NDAA (Pub. L. 114-92) changed column 2 of the formula to the multiplier
+  section 1409 sets, which is 2.0% for a BRS member.
+- **High-3 is priced for the medical date.** It is the same month-by-month
+  average as the regular pension, over the 36 months before
+  `medical_retire_on`. Retiring earlier usually means fewer months at a
+  higher grade.
+- **The rating is the DoD one**, from the medical board, not the VA's. The two
+  are often different numbers.
+- **`tdrl = yes`** puts the start on the temporary disability retired list,
+  which pays at least 50% while on it. The list lasts up to three years, and
+  this does not model the rating it ends on.
+- **Under 30% with under 20 years is severance, not retirement.** The command
+  fails and says so instead of printing a pension. Severance pay is not
+  projected.
+
+`medical_retire_on` defaults to `retire_on`, which compares the two on the same
+day. When the medical date is earlier, the last line carries that path to the
+regular date. It adds the pension drawn in the meantime, with no cost-of-living
+adjustment, and grows the portfolio with nothing more paid in. That is the
+comparison the choice turns on: a smaller pension that starts sooner against a
+larger one that starts later.
+
+What it leaves out matters more here than for the regular pension:
+
+- **VA compensation.** It is tax-free, and with under 20 years of service it
+  offsets retired pay dollar for dollar unless Combat-Related Special
+  Compensation applies. So the real monthly total is close to whichever of the
+  two is larger, not their sum.
+  At 20 years or more with a VA rating of 50% or higher, concurrent receipt
+  changes that. None of this is modelled. The pension line says "before any VA
+  offset" so the gap is visible.
+- **Tax.** Disability retired pay is taxable for most members who joined after
+  September 1975, unless the disability is combat-related. The output is before
+  tax, like the rest of it.
+- **A second career.** A medical retirement usually starts one sooner.
+
 ## What it is not
 
 The output is in nominal dollars, before tax. It does not model VA disability
