@@ -341,6 +341,38 @@ class StonkSmithDBMenu(cmd.Cmd):
             f"{len(portfolio.accounts)} accounts are stale."
         )
 
+    def do_retirement(self, line: str) -> None:
+        """
+        Project the military pension and the portfolio to the retirement date.
+
+        Config-driven: [RETIREMENT] says when and what grades, [TSP] says the
+        grade and service date today, and the pay tables are the DFAS pages the
+        TSP broker already caches. No network, no login, and nothing written to
+        a database; like every command, the shell's own startup may still
+        backfill missing keys into the config file.
+
+        A projection, not a statement: every assumption it leans on is printed
+        beside the number it produced.
+        :param line: Unused
+        :return: None
+        """
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.portfolio import read_workspace
+        from stonksmith.etc.retirement_report import Report, build
+
+        report: Report = build(
+            portfolio=read_workspace(workspace=self.workspace),
+            today=dt.datetime.now(tz=dt.UTC).date(),
+        )
+
+        for text in report.lines:
+            print(text)
+
+        if report.failed:
+            self.failed = True
+
     def do_brief(self, line: str) -> None:
         """
         Render what has changed since the last brief, and open it.

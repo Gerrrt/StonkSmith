@@ -17,6 +17,15 @@ the two disagree.
   own estimated holding. A Trump Account funded monthly from the app no longer
   drifts low between count updates. See
   [*Accounts you can see but cannot scrape*](docs/brief.md#accounts-you-can-see-but-cannot-scrape).
+- **`stonksmithdb retirement` projects a military pension beside the
+  portfolio.** The pension is the published formula, BRS 2.0% or legacy 2.5%
+  per year times a High-3 priced month by month from the cached DFAS tables,
+  so an expected promotion moves only the months after it. The portfolio is
+  grown to the same date with TSP contributions from projected pay. Every
+  assumption is printed beside the number it produced, accounts with a
+  beneficiary are left out of retirement money, and a setting that would not
+  parse is named rather than quietly defaulted. Configured under
+  `[RETIREMENT]`; see [*Retirement projection*](docs/retirement.md).
 
 ### Changed
 

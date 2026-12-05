@@ -35,6 +35,8 @@ workspace. All four also run as `stonksmithdb <command>` without entering the
 shell, which is what a crontab calls — see
 [*The freshness step*](scheduling.md#the-freshness-step-is-the-one-that-catches-silence)
 for why `stale` exists.
+`retirement` reads the workspace too, for the portfolio half of a pension
+projection; it writes nothing. See [`retirement.md`](retirement.md).
 
 ### `vacuum`, and why it is not on the schedule
 

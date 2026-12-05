@@ -1,0 +1,898 @@
+# Copyright (c) 2026 Gerrrt
+# Licensed under the MIT License
+
+"""
+retirement_report.py: What `stonksmithdb retirement` prints.
+
+The impure half of helpers.retirement. This reads [RETIREMENT] and [TSP] from
+config, the cached DFAS pay pages from ~/.stonksmith, and the newest balance of
+every account from the workspace, then hands numbers to the pure functions and
+turns what comes back into lines.
+
+**It never fetches.** The pay pages are the ones the TSP broker already caches
+when it accrues contributions; a missing one is reported with the command that
+caches it. A projection that reached dfas.mil on its own would be a second
+network path to keep working for a number that changes once a year.
+
+Every line says what it assumed. A projection is a guess with arithmetic under
+it, and the arithmetic is only worth showing if a reader can see which inputs
+to argue with.
+"""
+
+import datetime as dt
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from stonksmith.etc.config import (
+    RetirementSettings,
+    get_config,
+    get_retirement,
+    get_tsp_basd,
+    get_tsp_contribution_day,
+    get_tsp_contributions,
+    get_tsp_rank,
+)
+from stonksmith.etc.paths import stonksmith_path
+from stonksmith.etc.portfolio import Portfolio, account_label
+from stonksmith.helpers.dfas import (
+    alignment_faults,
+    basic_pay_table,
+    effective_date,
+    monthly_basic_pay,
+    normalize_grade,
+    table_for,
+)
+from stonksmith.helpers.retirement import (
+    HIGH_THREE_MONTHS,
+    Pension,
+    Promotion,
+    add_months,
+    grade_on,
+    grown,
+    project_balance,
+    project_pension,
+)
+from stonksmith.helpers.schedule import posting_dates
+
+#: The withdrawal rate the summary line uses to put a portfolio in the same
+#: units as a pension. A rule of thumb, labelled as one wherever it is printed.
+WITHDRAWAL_PERCENT = 4.0
+
+#: How to get a pay page cached. The TSP broker stops before fetching one
+#: unless its fund and both contribution percentages are set, so naming only
+#: rank and basd sends the operator round a loop.
+CACHE_COMMAND = (
+    "`stonksmith tsp -M tsp` with [TSP] fund, rank, basd, member_contribution "
+    "and agency_contribution set (0 for a percentage you do not contribute)"
+)
+
+SETUP_HINT = (
+    "Add a [RETIREMENT] section to ~/.stonksmith/stonksmith.conf with at least "
+    "retire_on = YYYY-MM-DD, and set [TSP] rank and basd. The stonksmith.conf "
+    "template describes every key."
+)
+
+
+@dataclass
+class Report:
+    """Lines to print, and whether the run should exit non-zero."""
+
+    lines: list[str] = field(default_factory=list)
+    failed: bool = False
+
+    def say(self, mark: str, text: str) -> None:
+        """
+        Add one line.
+        :param mark: "+", "-", "*" or "!", the prefix every shell command uses
+        :param text: The line
+        """
+
+        self.lines.append(f"[{mark}] {text}")
+
+    def fail(self, text: str) -> None:
+        """
+        Add a failure line and mark the report failed.
+        :param text: The line
+        """
+
+        self.say(mark="-", text=text)
+        self.failed = True
+
+
+@dataclass(frozen=True)
+class Career:
+    """The [TSP] and [RETIREMENT] facts the pension needs, checked."""
+
+    grade: str
+    basd: dt.date
+    retire_on: dt.date
+    promotions: list[Promotion]
+
+
+def newest_cached_table(key: str, root: Path = stonksmith_path) -> Path | None:
+    """
+    The most recent pay page the TSP broker cached for one grade family.
+    :param key: A helpers.dfas.TABLE_PATHS key, such as "WO"
+    :param root: Where the cache lives, for tests
+    :return: The file, or None when none is cached
+    :rtype: Path | None
+    """
+
+    found: list[Path] = sorted(root.glob(f"dfas-basic-pay-{key}-*.html"))
+    return found[-1] if found else None
+
+
+def read_career(settings: RetirementSettings, report: Report) -> Career | None:
+    """
+    Check the grades and dates, saying what is wrong with each.
+    :param settings: What [RETIREMENT] said
+    :param report: Where problems go
+    :return: The career, or None when it cannot be projected
+    :rtype: Career | None
+    """
+
+    grade: str | None = normalize_grade(rank=get_tsp_rank())
+
+    try:
+        basd: dt.date | None = dt.date.fromisoformat(get_tsp_basd())
+
+    except ValueError:
+        basd = None
+
+    if grade is None or basd is None:
+        report.fail(f"[TSP] rank and basd must both be set. {SETUP_HINT}")
+        return None
+
+    promotions: list[Promotion] = []
+
+    for written, effective in settings.promotions:
+        canonical: str | None = normalize_grade(rank=written)
+
+        if canonical is None:
+            report.fail(f"Promotion grade {written!r} is not a pay grade.")
+            continue
+
+        promotions.append(
+            Promotion(grade=canonical, effective=dt.date.fromisoformat(effective))
+        )
+
+    return Career(
+        grade=grade,
+        basd=basd,
+        retire_on=dt.date.fromisoformat(settings.retire_on),
+        promotions=promotions,
+    )
+
+
+@dataclass(frozen=True)
+class PayTable:
+    """One grade family's parsed page and the year its rates took effect."""
+
+    rates: dict[str, dict[str, float]]
+    year: int
+
+
+def read_table(key: str, report: Report, root: Path) -> PayTable | None:
+    """
+    One cached page, refused unless it is a pay table that lines up.
+
+    The TSP broker caches what it fetched before checking it, so the cache can
+    hold an error page or one whose columns shifted. The first would price a
+    pension at nothing; the second at a real rate for the wrong years of
+    service, which is the more dangerous of the two because it looks right.
+    :param key: A helpers.dfas.TABLE_PATHS key, such as "WO"
+    :param report: Where problems go
+    :param root: Where the cache lives
+    :return: The table, or None when it cannot be used
+    :rtype: PayTable | None
+    """
+
+    cached: Path | None = newest_cached_table(key=key, root=root)
+
+    if cached is None:
+        report.fail(
+            f"No cached DFAS {key} pay table. Run {CACHE_COMMAND} once, "
+            "which caches it."
+        )
+        return None
+
+    try:
+        html: str = cached.read_text(encoding="utf-8")
+
+    except (OSError, UnicodeDecodeError) as error:
+        report.fail(
+            f"{cached.name} could not be read ({error}). Delete it and run "
+            f"{CACHE_COMMAND} to cache a fresh copy."
+        )
+        return None
+
+    rates: dict[str, dict[str, float]] = basic_pay_table(html=html)
+    faults: list[str] = alignment_faults(html=html)
+    took_effect: dt.date | None = effective_date(html=html)
+
+    if not rates or faults or took_effect is None:
+        why: str = (
+            "parsed to no rates"
+            if not rates
+            else f"does not line up ({'; '.join(faults)})"
+            if faults
+            else "states no effective date, so its raises cannot be counted"
+        )
+        report.fail(
+            f"{cached.name} {why}. Delete it and run {CACHE_COMMAND} to cache "
+            "a fresh copy."
+        )
+        return None
+
+    return PayTable(rates=rates, year=took_effect.year)
+
+
+def load_tables(
+    career: Career, report: Report, root: Path = stonksmith_path
+) -> dict[str, PayTable] | None:
+    """
+    The pay page for every grade family held before retirement.
+
+    A promotion effective on or after the retirement date is never priced, so
+    it does not make a family's table required.
+    :param career: The checked career
+    :param report: Where problems go
+    :param root: Where the cache lives, for tests
+    :return: Tables keyed by family, or None when any is missing or unusable
+    :rtype: dict[str, PayTable] | None
+    """
+
+    grades: set[str] = {career.grade} | {
+        step.grade for step in career.promotions if step.effective < career.retire_on
+    }
+    tables: dict[str, PayTable] = {}
+
+    for key in sorted({table_for(rank=grade) or "" for grade in grades}):
+        table: PayTable | None = read_table(key=key, report=report, root=root)
+
+        if table is None:
+            return None
+
+        tables[key] = table
+
+    return tables
+
+
+def pricer(
+    career: Career, tables: dict[str, PayTable], raise_percent: float
+) -> tuple[Callable[[str, dt.date], float | None], int]:
+    """
+    A pay lookup that every family can be grown from one base year with.
+
+    Families can be cached in different years. Growing all of them from the
+    oldest would give a newer table raises it already contains, so each rate
+    is discounted back to the base year first; growing it forward again then
+    lands on exactly its own table year's rate times its own raises.
+    :param career: The checked career
+    :param tables: The loaded tables
+    :param raise_percent: The assumed annual raise
+    :return: (grade and day to a base-year rate, the base year)
+    :rtype: tuple[Callable[[str, dt.date], float | None], int]
+    """
+
+    base: int = min(table.year for table in tables.values())
+
+    def pay_for(grade: str, day: dt.date) -> float | None:
+        table: PayTable | None = tables.get(table_for(rank=grade) or "")
+
+        if table is None:
+            return None
+
+        rate: float | None = monthly_basic_pay(
+            table=table.rates, grade=grade, basd=career.basd, day=day
+        )
+        growth: float = (1 + raise_percent / 100) ** (table.year - base)
+        return rate / growth if rate is not None else None
+
+    return pay_for, base
+
+
+def tsp_percent(report: Report) -> float | None:
+    """
+    Member plus agency contribution, in percent of basic pay.
+
+    get_tsp_contributions() answers None for unset and for unreadable alike,
+    so the raw text decides which: unset is a real zero, unreadable is a typo
+    that must not read as "contributed nothing".
+    :param report: Where problems go
+    :return: The combined percentage, or None when either is unusable
+    :rtype: float | None
+    """
+
+    total: float = 0.0
+
+    for option, value in zip(
+        ("member_contribution", "agency_contribution"),
+        get_tsp_contributions(),
+        strict=True,
+    ):
+        written: str = get_config().get(section="TSP", option=option, fallback="")
+
+        if not written.strip():
+            continue
+
+        if value is None or not (math.isfinite(value) and 0 <= value <= 100):
+            report.fail(f"[TSP] {option} {written.strip()!r} is not a percentage.")
+            return None
+
+        total += value
+
+    return total
+
+
+def retirement_portfolio(
+    portfolio: Portfolio, excluded: tuple[str, ...], report: Report
+) -> float:
+    """
+    Today's balance of the accounts that are the operator's own.
+
+    An account with a beneficiary is someone else's money in every sense that
+    matters here -- a 529 pays for a child's school, not a retirement -- so it
+    is left out without having to be listed, and said. Anything the total
+    cannot honestly include fails the run instead of counting as zero.
+    :param portfolio: The workspace as read
+    :param excluded: Labels [RETIREMENT] exclude_accounts names
+    :param report: Where the exclusions are reported
+    :return: The total
+    :rtype: float
+    """
+
+    total: float = 0.0
+
+    for name, reason in portfolio.unreadable:
+        report.fail(f"{name} could not be read ({reason}); the total is short.")
+
+    for row in portfolio.accounts:
+        label: str = account_label(row=row)
+
+        if row.beneficiary or label in excluded:
+            report.say(mark="*", text=f"Left out of the portfolio: {label}")
+
+        elif row.value is None:
+            report.fail(f"{label} has no balance recorded; the total is short.")
+
+        elif not math.isfinite(row.value):
+            report.fail(f"{label} has a balance of {row.value}, which is not a number.")
+
+        elif row.currency != "USD":
+            report.fail(
+                f"{label} is in {row.currency}, which cannot be added to dollars "
+                "without a rate. List it in [RETIREMENT] exclude_accounts."
+            )
+
+        else:
+            total += row.value
+
+    labels: set[str] = {account_label(row=row) for row in portfolio.accounts}
+
+    for name in sorted(set(excluded) - labels):
+        report.say(mark="!", text=f"exclude_accounts names {name!r}, which is not here")
+
+    return total
+
+
+@dataclass
+class Contributions:
+    """Dollars paid in each month from today, and the months pay had no rate."""
+
+    career: Career
+    settings: RetirementSettings
+    pay_for: Callable[[str, dt.date], float | None]
+    table_year: int
+    today: dt.date
+    percent: float
+    #: (year, month) of every posting still to come. A posting on or before
+    #: today is already in the balance the projection starts from -- the TSP
+    #: accrual counts it up to the run date -- so adding it again would
+    #: double it.
+    posts: frozenset[tuple[int, int]] = frozenset()
+    unpriced: list[dt.date] = field(default_factory=list)
+
+    @classmethod
+    def scheduled(cls, retire_on: dt.date, **kwargs) -> Contributions:
+        """
+        Contributions posting on [TSP] contribution_day, after today and
+        before the retirement date.
+
+        posting_dates() is the same schedule the TSP accrual uses, so the two
+        agree on whether this month's contribution is already counted.
+        :param retire_on: The retirement date
+        :param kwargs: The other fields
+        :return: The schedule
+        :rtype: Contributions
+        """
+
+        dates: list[dt.date] = posting_dates(
+            start=kwargs["today"],
+            end=retire_on - dt.timedelta(days=1),
+            day=get_tsp_contribution_day(),
+        )
+        return cls(posts=frozenset((d.year, d.month) for d in dates), **kwargs)
+
+    def __call__(self, month: int) -> float:
+        """
+        Contribution for the month that many months from today's.
+
+        Priced at the grade and band of the month being worked; nothing when
+        that month's posting is already in the starting balance or falls on or
+        after the retirement date.
+        :param month: 0 for the current month
+        :return: Dollars
+        :rtype: float
+        """
+
+        day: dt.date = add_months(day=self.today.replace(day=1), months=month)
+
+        if (day.year, day.month) not in self.posts:
+            return 0.0
+
+        tsp: float = 0.0
+
+        if self.percent:
+            grade: str = grade_on(
+                current=self.career.grade, promotions=self.career.promotions, day=day
+            )
+            rate: float | None = self.pay_for(grade, day)
+
+            if rate is None:
+                self.unpriced.append(day)
+
+            else:
+                tsp = (
+                    grown(
+                        pay=rate,
+                        table_year=self.table_year,
+                        day=day,
+                        raise_percent=self.settings.raise_percent,
+                    )
+                    * self.percent
+                    / 100
+                )
+
+        return tsp + self.settings.monthly_contribution
+
+
+def working_months(today: dt.date, retire_on: dt.date) -> int:
+    """
+    Calendar months from the current one through the last before retirement.
+
+    Counted by calendar month rather than by completed anniversary months:
+    from 4 December to 1 June that is December through May, six months, where
+    completed months would say five and drop May. A retirement date later in
+    its month adds that month too, since a posting can fall before it. Growth
+    is applied the same whole-month way, which credits the current month's
+    growth in full -- a few days' return, stated in docs/retirement.md rather
+    than modelled.
+    :param today: The start of the projection
+    :param retire_on: The retirement date
+    :return: The number of months, never negative
+    :rtype: int
+    """
+
+    months: int = (retire_on.year - today.year) * 12 + retire_on.month - today.month
+    return max(months + (1 if retire_on.day > 1 else 0), 0)
+
+
+def pay_cuts(
+    career: Career,
+    pay_for: Callable[[str, dt.date], float | None],
+    today: dt.date,
+) -> list[str]:
+    """
+    Grade changes before retirement that lower basic pay.
+
+    High-3 is taken as the final 36 months, which is the highest 36 only while
+    pay never falls. Raises are never negative and service bands only climb,
+    so the one way it can fall is a change of grade family -- a W-4 taking a
+    commission as O-1E is the real case. Such a career is refused rather than
+    averaged over its lower months.
+    :param career: The checked career
+    :param pay_for: (grade, day) to a rate, all on one base year
+    :param today: The date the projection starts from
+    :return: One description per lowering change
+    :rtype: list[str]
+    """
+
+    cuts: list[str] = []
+
+    steps: list[Promotion] = sorted(career.promotions, key=lambda step: step.effective)
+
+    for index, step in enumerate(steps):
+        if step.effective >= career.retire_on:
+            continue
+
+        # The earliest entry dated in the past starts the stated history:
+        # nothing says what came before it, and comparing it with today's
+        # grade would invent a cut out of a W-2 that later became a W-3.
+        if index == 0 and step.effective <= today:
+            continue
+
+        before: str = grade_on(
+            current=career.grade,
+            promotions=career.promotions,
+            day=step.effective - dt.timedelta(days=1),
+        )
+        old: float | None = pay_for(before, step.effective)
+        new: float | None = pay_for(step.grade, step.effective)
+
+        if old is not None and new is not None and new < old:
+            cuts.append(f"{before} to {step.grade} on {step.effective}")
+
+    return cuts
+
+
+def describe_history(career: Career, today: dt.date, report: Report) -> None:
+    """
+    Say when High-3 reaches back before today on a grade nobody stated.
+
+    A month before the earliest listed promotion is priced at today's grade.
+    That is right for the future and an assumption for the past: someone
+    promoted last year who retires next year has High-3 months they held at
+    the lower grade. Listing that earlier grade with its date of rank
+    corrects it, so the line says how.
+    :param career: The checked career
+    :param today: The date the projection starts from
+    :param report: Where the line goes
+    """
+
+    window: dt.date = add_months(
+        day=career.retire_on.replace(day=1), months=-HIGH_THREE_MONTHS
+    )
+
+    if window >= today.replace(day=1):
+        return
+
+    if any(step.effective <= window for step in career.promotions):
+        return
+
+    report.say(
+        mark="!",
+        text=(
+            f"High-3 starts {window:%Y-%m}, before today, and those months are "
+            f"priced at {career.grade} unless promotions says otherwise. If you "
+            "held a lower grade then, list it under [RETIREMENT] promotions with "
+            "its date of rank."
+        ),
+    )
+
+
+def covered_through(portfolio: Portfolio, account_key: str) -> dt.date | None:
+    """
+    The latest date one TSP account's units are known to include.
+
+    Not the account's as-of date, which is the price date: a fresh price can
+    sit on a unit count that is months behind, and an old price on one that
+    is current. The holdings carry the real answer -- the anchored count's
+    units_as_of, and the estimated-contributions row's, which is the last
+    posting the accrual could price.
+    :param portfolio: The workspace as read
+    :param account_key: The account asked about
+    :return: The newest units_as_of among its holdings, or None when none parses
+    :rtype: dt.date | None
+    """
+
+    dates: list[dt.date] = []
+
+    for holding in portfolio.holdings:
+        # Keys are unique within a broker, not across them, so another
+        # broker's holding under the same key says nothing about this count.
+        if holding.broker != "tsp" or holding.account_key != account_key:
+            continue
+
+        try:
+            dates.append(dt.date.fromisoformat((holding.units_as_of or "")[:10]))
+
+        except ValueError:
+            continue
+
+    return max(dates) if dates else None
+
+
+def included_tsp(portfolio: Portfolio, excluded: tuple[str, ...]) -> bool:
+    """
+    Whether any TSP account is part of the retirement portfolio.
+
+    When none is -- every TSP account excluded, or none in the workspace --
+    the TSP's future deposits have nowhere to land, and projecting them
+    would bring an account the operator left out back in through its
+    contributions.
+    :param portfolio: The workspace as read
+    :param excluded: Labels [RETIREMENT] exclude_accounts names
+    :return: True when at least one TSP account counts
+    :rtype: bool
+    """
+
+    return any(
+        row.broker == "tsp"
+        and not row.beneficiary
+        and account_label(row=row) not in excluded
+        for row in portfolio.accounts
+    )
+
+
+def missed_postings(
+    portfolio: Portfolio, excluded: tuple[str, ...], today: dt.date
+) -> list[str]:
+    """
+    TSP balances whose units stop short of a contribution that has posted.
+
+    Contributions are projected from after today, on the reasoning that the
+    TSP accrual has counted everything up to the run. That holds only when
+    the stored units reach the latest posting: a balance whose count stops
+    earlier has those postings in neither the balance nor the projection. So
+    such an account is named, and so is one whose coverage cannot be read at
+    all -- the fix is a TSP run, not a guess at what it would have added.
+    :param portfolio: The workspace as read
+    :param excluded: Labels [RETIREMENT] exclude_accounts names
+    :param today: The date the projection starts from
+    :return: One description per account that is behind or unknown
+    :rtype: list[str]
+    """
+
+    behind: list[str] = []
+
+    for row in portfolio.accounts:
+        label: str = account_label(row=row)
+
+        if row.broker != "tsp" or label in excluded or row.beneficiary:
+            continue
+
+        covered: dt.date | None = covered_through(
+            portfolio=portfolio, account_key=row.account_key
+        )
+
+        if covered is None:
+            behind.append(f"{label} records no date its units were true through")
+            continue
+
+        missed: list[dt.date] = posting_dates(
+            start=covered, end=today, day=get_tsp_contribution_day()
+        )
+
+        if missed:
+            behind.append(
+                f"{label} has units through {covered}, before the {missed[-1]} posting"
+            )
+
+    return behind
+
+
+def describe_pension(pension: Pension, report: Report) -> None:
+    """
+    Print the pension and what it was built from.
+    :param pension: The projection
+    :param report: Where the lines go
+    """
+
+    plan: str = "BRS" if pension.plan == "brs" else "legacy High-3"
+    report.say(
+        mark="*",
+        text=(
+            f"{plan}: {pension.multiplier:g}% x {pension.years_of_service:.2f} "
+            f"years x High-3 ${pension.high_three:,.2f}/mo"
+        ),
+    )
+
+    for month in pension.unpriced:
+        report.say(
+            mark="!",
+            text=f"No published rate for the grade held in {month:%Y-%m}; "
+            "left out of High-3 rather than counted as zero.",
+        )
+
+    if not pension.eligible:
+        report.fail(
+            f"{pension.years_of_service:.2f} years is short of the 20 a regular "
+            "retirement needs, so there is no pension at that date."
+        )
+        return
+
+    report.say(
+        mark="+",
+        text=(
+            f"Pension from {pension.retire_on}: ${pension.monthly:,.2f}/mo, "
+            f"${pension.monthly * 12:,.2f}/yr (gross, nominal)"
+        ),
+    )
+
+
+def describe_unpriced(months: list[dt.date], report: Report) -> None:
+    """
+    Name the months whose TSP contribution could not be priced.
+
+    The pension's own unpriced months are only the last 36; a gap earlier in
+    the career would otherwise shrink the projected savings without a word.
+    :param months: The months, in order
+    :param report: Where the line goes
+    """
+
+    if months:
+        report.say(
+            mark="!",
+            text=(
+                f"No published rate for {len(months)} month(s) from "
+                f"{months[0]:%Y-%m} to {months[-1]:%Y-%m}; their TSP "
+                "contributions are left out of the portfolio."
+            ),
+        )
+
+
+def setup(
+    report: Report, today: dt.date, root: Path
+) -> tuple[RetirementSettings, Career, dict[str, PayTable], float] | None:
+    """
+    Everything the projection needs before any arithmetic, or None.
+    :param report: Where problems go
+    :param today: The date the projection starts from
+    :param root: Where the pay-table cache lives
+    :return: (settings, career, tables, TSP percent), or None
+    :rtype: tuple[RetirementSettings, Career, dict[str, PayTable], float] | None
+    """
+
+    settings, problems = get_retirement()
+
+    for problem in problems:
+        report.say(mark="!", text=f"[RETIREMENT] {problem}")
+
+    if settings is None:
+        report.fail(f"No retirement date configured. {SETUP_HINT}")
+        return None
+
+    career: Career | None = read_career(settings=settings, report=report)
+
+    if career is None:
+        return None
+
+    held: str = grade_on(current=career.grade, promotions=career.promotions, day=today)
+
+    if held != career.grade:
+        # The newest promotion dated by today wins over [TSP] rank, so a
+        # history that stops one grade short would price every month from
+        # here to retirement at the old grade -- High-3 and deposits both
+        # understated, with nothing on screen to say why.
+        report.fail(
+            f"[RETIREMENT] promotions puts you at {held} today, but [TSP] rank "
+            f"says {career.grade}. Add a {career.grade} line with its date of "
+            "rank, or correct whichever is wrong."
+        )
+        return None
+
+    if career.retire_on <= today:
+        report.fail(
+            f"retire_on {career.retire_on} is not in the future; this projects "
+            "forward from today and cannot rebuild a past portfolio."
+        )
+        return None
+
+    tables = load_tables(career=career, report=report, root=root)
+    percent: float | None = tsp_percent(report=report)
+
+    if tables is None or percent is None:
+        return None
+
+    return settings, career, tables, percent
+
+
+def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) -> Report:
+    """
+    The whole report.
+    :param portfolio: The workspace as read
+    :param today: The date the projection starts from
+    :param root: Where the pay-table cache lives, for tests
+    :return: The lines, and whether the run failed
+    :rtype: Report
+    """
+
+    report = Report()
+    ready = setup(report=report, today=today, root=root)
+
+    if ready is None:
+        return report
+
+    settings, career, tables, percent = ready
+    pay_for, table_year = pricer(
+        career=career, tables=tables, raise_percent=settings.raise_percent
+    )
+
+    pension: Pension = project_pension(
+        plan=settings.plan,
+        retire_on=career.retire_on,
+        basd=career.basd,
+        current_grade=career.grade,
+        promotions=career.promotions,
+        pay_for=pay_for,
+        table_year=table_year,
+        raise_percent=settings.raise_percent,
+    )
+    cuts: list[str] = pay_cuts(career=career, pay_for=pay_for, today=today)
+
+    if cuts:
+        report.fail(
+            f"Basic pay falls at {', '.join(cuts)}. High-3 here is the last 36 "
+            "months, which is only the highest 36 while pay never falls, so this "
+            "career is not projected rather than understated."
+        )
+        return report
+
+    describe_history(career=career, today=today, report=report)
+    describe_pension(pension=pension, report=report)
+
+    start: float = retirement_portfolio(
+        portfolio=portfolio, excluded=settings.exclude_accounts, report=report
+    )
+
+    if percent and not included_tsp(
+        portfolio=portfolio, excluded=settings.exclude_accounts
+    ):
+        report.say(
+            mark="*",
+            text="No TSP account is in the portfolio, so its future "
+            "contributions are left out too.",
+        )
+        percent = 0.0
+
+    behind_tsp: list[str] = (
+        missed_postings(
+            portfolio=portfolio, excluded=settings.exclude_accounts, today=today
+        )
+        if percent
+        else []
+    )
+
+    for behind in behind_tsp:
+        report.fail(
+            f"{behind}, so contributions since are in neither the balance nor "
+            "the projection. Run `stonksmith tsp -M tsp` to bring it current."
+        )
+
+    paid = Contributions.scheduled(
+        retire_on=career.retire_on,
+        career=career,
+        settings=settings,
+        pay_for=pay_for,
+        table_year=table_year,
+        today=today,
+        percent=percent,
+    )
+    balance: float = project_balance(
+        start=start,
+        months=working_months(today=today, retire_on=career.retire_on),
+        annual_return=settings.return_percent,
+        monthly_contribution=paid,
+    )
+    describe_unpriced(months=paid.unpriced, report=report)
+    drawn: float = balance * WITHDRAWAL_PERCENT / 100
+
+    report.say(
+        mark="+",
+        text=(
+            f"Portfolio: ${start:,.2f} today, ${balance:,.2f} by "
+            f"{career.retire_on} at {settings.return_percent:g}%/yr"
+        ),
+    )
+    report.say(
+        mark="+",
+        text=(
+            f"Together: ${pension.monthly * 12 + drawn:,.2f}/yr, counting the "
+            f"portfolio at a {WITHDRAWAL_PERCENT:g}% withdrawal (a rule of thumb)"
+            if pension.eligible
+            else f"Portfolio at a {WITHDRAWAL_PERCENT:g}% withdrawal: "
+            f"${drawn:,.2f}/yr (a rule of thumb)"
+        ),
+    )
+    report.say(
+        mark="*",
+        text=(
+            f"Assumes {settings.raise_percent:g}%/yr pay raises from each "
+            "cached table's year; nominal dollars, before tax."
+        ),
+    )
+
+    return report

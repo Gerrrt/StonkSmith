@@ -377,6 +377,16 @@ It exits `1` when any account's as-of date is missing, unreadable or more than a
 week old. That is the one question a schedule cannot otherwise ask: every other
 step reports when it *breaks*, and none reports when it stops happening.
 
+Project a military retired pension beside the portfolio, from the published pay
+tables and nothing you type in dollars:
+
+```bash
+uv run stonksmithdb retirement
+```
+
+Set `[RETIREMENT] retire_on` first. What it computes, and every assumption it
+prints, is [`docs/retirement.md`](docs/retirement.md).
+
 ### The sheet
 
 **StonkSmith owns five tabs and refuses to touch anything else.** `Accounts`,
