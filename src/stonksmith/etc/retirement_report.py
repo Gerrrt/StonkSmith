@@ -478,7 +478,9 @@ def working_months(today: dt.date, retire_on: dt.date) -> int:
 
 
 def pay_cuts(
-    career: Career, pay_for: Callable[[str, dt.date], float | None]
+    career: Career,
+    pay_for: Callable[[str, dt.date], float | None],
+    today: dt.date,
 ) -> list[str]:
     """
     Grade changes before retirement that lower basic pay.
@@ -490,14 +492,23 @@ def pay_cuts(
     averaged over its lower months.
     :param career: The checked career
     :param pay_for: (grade, day) to a rate, all on one base year
+    :param today: The date the projection starts from
     :return: One description per lowering change
     :rtype: list[str]
     """
 
     cuts: list[str] = []
 
-    for step in sorted(career.promotions, key=lambda step: step.effective):
+    steps: list[Promotion] = sorted(career.promotions, key=lambda step: step.effective)
+
+    for index, step in enumerate(steps):
         if step.effective >= career.retire_on:
+            continue
+
+        # The earliest entry dated in the past starts the stated history:
+        # nothing says what came before it, and comparing it with today's
+        # grade would invent a cut out of a W-2 that later became a W-3.
+        if index == 0 and step.effective <= today:
             continue
 
         before: str = grade_on(
@@ -547,6 +558,50 @@ def describe_history(career: Career, today: dt.date, report: Report) -> None:
             "its date of rank."
         ),
     )
+
+
+def missed_postings(
+    portfolio: Portfolio, excluded: tuple[str, ...], today: dt.date
+) -> list[str]:
+    """
+    TSP balances read before a contribution that has since posted.
+
+    Contributions are projected from after today, on the reasoning that the
+    TSP accrual has counted everything up to the run. That holds for a
+    balance written by a run today and not for one written last month: the
+    postings in between are in neither the balance nor the projection. So a
+    TSP account whose as-of date predates the latest posting is named, and
+    the fix is a TSP run, not a guess at what it would have added.
+    :param portfolio: The workspace as read
+    :param excluded: Labels [RETIREMENT] exclude_accounts names
+    :param today: The date the projection starts from
+    :return: One description per account that is behind
+    :rtype: list[str]
+    """
+
+    behind: list[str] = []
+
+    for row in portfolio.accounts:
+        label: str = account_label(row=row)
+
+        if row.broker != "tsp" or label in excluded or row.beneficiary:
+            continue
+
+        try:
+            as_of: dt.date = dt.date.fromisoformat((row.as_of or "")[:10])
+
+        except ValueError:
+            # `stale` owns an unreadable date, and says so in its own words.
+            continue
+
+        missed: list[dt.date] = posting_dates(
+            start=as_of, end=today, day=get_tsp_contribution_day()
+        )
+
+        if missed:
+            behind.append(f"{label} is as of {as_of}, before the {missed[-1]} posting")
+
+    return behind
 
 
 def describe_pension(pension: Pension, report: Report) -> None:
@@ -682,7 +737,7 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
         table_year=table_year,
         raise_percent=settings.raise_percent,
     )
-    cuts: list[str] = pay_cuts(career=career, pay_for=pay_for)
+    cuts: list[str] = pay_cuts(career=career, pay_for=pay_for, today=today)
 
     if cuts:
         report.fail(
@@ -698,6 +753,20 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     start: float = retirement_portfolio(
         portfolio=portfolio, excluded=settings.exclude_accounts, report=report
     )
+
+    behind_tsp: list[str] = (
+        missed_postings(
+            portfolio=portfolio, excluded=settings.exclude_accounts, today=today
+        )
+        if percent
+        else []
+    )
+
+    for behind in behind_tsp:
+        report.fail(
+            f"{behind}, so that contribution is in neither the balance nor the "
+            "projection. Run `stonksmith tsp -M tsp` to bring it current."
+        )
     paid = Contributions.scheduled(
         retire_on=career.retire_on,
         career=career,

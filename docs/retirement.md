@@ -102,7 +102,9 @@ had yet. Each month adds
 projected basic pay for the month being worked, plus `monthly_contribution`,
 posting on `[TSP] contribution_day` (the last day of the month when unset). A
 posting on or before today is already in the balance, as the TSP accrual
-counts it, so it is not added again. A
+counts it, so it is not added again. That only holds when the TSP balance was
+read after the latest posting, so an older one fails the command with the TSP
+run that brings it current. A
 contribution percentage that does not parse fails the command rather than
 counting as zero, and months with no published rate are named.
 

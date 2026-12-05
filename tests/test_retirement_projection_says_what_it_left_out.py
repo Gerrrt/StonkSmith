@@ -492,5 +492,46 @@ class PayCut(_Cached):
         self.assertNotIn("Pension from", self.text(report))
 
 
+class StaleTspBalance(_Cached):
+    config_body = CAREER.replace("[RETIREMENT]", "contribution_day = 1\n\n[RETIREMENT]")
+
+    def portfolio(self, as_of: str) -> Portfolio:
+        return Portfolio(
+            accounts=(
+                AccountRow(
+                    broker="tsp",
+                    source="tsp",
+                    account="TSP",
+                    account_key="a",
+                    value=1000.0,
+                    as_of=as_of,
+                ),
+            )
+        )
+
+    def test_a_balance_from_before_the_latest_posting_fails(self) -> None:
+        report = self.run_report(portfolio=self.portfolio("2026-11-30"))
+
+        self.assertTrue(report.failed)
+        self.assertIn("before the 2026-12-01 posting", self.text(report))
+
+    def test_a_balance_read_after_the_latest_posting_passes(self) -> None:
+        report = self.run_report(portfolio=self.portfolio("2026-12-04"))
+
+        self.assertFalse(report.failed, self.text(report))
+
+
+class StatedHistory(_Cached):
+    config_body = CAREER.replace("rank = W2", "rank = W3").replace(
+        "W3 | 2028-06-01", "W2 | 2022-06-01\n    W3 | 2026-06-01"
+    )
+
+    def test_the_first_past_grade_is_where_history_starts_not_a_cut(self) -> None:
+        report = self.run_report()
+
+        self.assertNotIn("Basic pay falls", self.text(report))
+        self.assertFalse(report.failed, self.text(report))
+
+
 if __name__ == "__main__":
     unittest.main()
