@@ -43,7 +43,10 @@ funds summed across accounts — the concentration a class table hides.
 
 Every share is of what the positions are worth. Cash sitting in an account balance and
 in no position is named on its own line under the total rather than folded in, the
-same split the brief's value tile makes. Accounts are counted by identity, so two
+same split the brief's value tile makes. It is called cash, or borrowing when negative, only when
+every account and every position stated a value; with one missing, the two totals are
+printed side by side and the difference is not named, since it may be the missing
+figure. A position with no symbol is grouped only with others in its own account. Accounts are counted by identity, so two
 accounts an alias gave one name are still two.
 
 **Overlap** is two different things, reported apart:

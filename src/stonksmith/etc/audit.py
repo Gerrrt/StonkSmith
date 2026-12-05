@@ -41,6 +41,10 @@ if TYPE_CHECKING:
 #: What a holding with no symbol is called, as the brief calls it.
 NO_SYMBOL: str = "(no symbol)"
 
+#: What positions are grouped by: the symbol, or for a position with none,
+#: the (broker, account key) of the account holding it.
+type GroupKey = str | tuple[str, str]
+
 #: The smallest gap between the accounts and their positions worth a line.
 CENT: float = 0.005
 
@@ -118,6 +122,7 @@ class Audit:
     #: folded into shares that would otherwise silently leave it out.
     total: float
     account_count: int
+
     holdings: tuple[Holding, ...]
     mix: tuple[Allocation, ...]
     band: float
@@ -137,6 +142,15 @@ class Audit:
 
     #: Positions left out: another currency, or no value reported.
     skipped: int = 0
+
+    #: Whether every account and every position in the audited currency stated
+    #: a value. Only then is the gap between the two cash or borrowing; with
+    #: one missing it is as likely to be the missing figure.
+    complete: bool = True
+
+    #: Accounts in the audited currency with a value and no position at all --
+    #: a pre-aggregated 529, say. Their money is in ``total`` only.
+    balance_only: int = 0
     target_sum: float | None = None
     unreadable: tuple[str, ...] = field(default_factory=tuple)
 
@@ -199,31 +213,39 @@ def by_symbol(
     :rtype: list[Holding]
     """
 
-    values: dict[str, float] = {}
+    values: dict[GroupKey, float] = {}
 
     # Keyed on identity, not on the display name: two accounts can share a
     # name -- an alias can give them one on purpose -- and deduplicating by it
     # would report a fund held in both as held in one.
-    accounts: dict[str, dict[tuple[str, str], str]] = {}
+    accounts: dict[GroupKey, dict[tuple[str, str], str]] = {}
 
     for row in rows:
-        symbol: str = row.symbol or NO_SYMBOL
-        values[symbol] = values.get(symbol, 0.0) + (row.value or 0.0)
-        accounts.setdefault(symbol, {}).setdefault(
+        # A position with no symbol is grouped only with its own account's.
+        # Two unidentified positions at two brokers are not known to be one
+        # fund, and summing them would invent both a larger holding and a
+        # "held in two accounts" that nobody can verify.
+        group: GroupKey = row.symbol or (row.broker, row.account_key)
+        values[group] = values.get(group, 0.0) + (row.value or 0.0)
+        accounts.setdefault(group, {}).setdefault(
             (row.broker, row.account_key), row.account
         )
 
     return sorted(
         (
             Holding(
-                symbol=symbol,
+                symbol=group if isinstance(group, str) else NO_SYMBOL,
                 value=value,
-                accounts=tuple(accounts[symbol].values()),
-                asset_class=classes.get(symbol, UNCLASSIFIED),
-                tracks=tracks.get(symbol),
-                ratio=ratios.get(symbol),
+                accounts=tuple(accounts[group].values()),
+                asset_class=(
+                    classes.get(group, UNCLASSIFIED)
+                    if isinstance(group, str)
+                    else UNCLASSIFIED
+                ),
+                tracks=tracks.get(group) if isinstance(group, str) else None,
+                ratio=ratios.get(group) if isinstance(group, str) else None,
             )
-            for symbol, value in values.items()
+            for group, value in values.items()
         ),
         key=lambda held: (-held.value, held.symbol),
     )
@@ -313,6 +335,9 @@ def build_audit(
     # Accounts holding a summable position, counted by identity for the
     # reason by_symbol keys on it.
     identities: set[tuple[str, str]] = {(row.broker, row.account_key) for row in rows}
+    positioned: set[tuple[str, str]] = {
+        (row.broker, row.account_key) for row in portfolio.holdings
+    }
     priced: list[Holding] = [held for held in holdings if held.ratio is not None]
 
     return Audit(
@@ -320,6 +345,25 @@ def build_audit(
         currency=currency,
         total=portfolio.total(currency=currency),
         account_count=len(identities),
+        complete=(
+            not any(
+                row.value is None
+                for row in portfolio.accounts
+                if row.currency == currency
+            )
+            and not any(
+                row.value is None
+                for row in portfolio.holdings
+                if row.currency == currency
+            )
+        ),
+        balance_only=sum(
+            1
+            for row in portfolio.accounts
+            if row.currency == currency
+            and row.value
+            and (row.broker, row.account_key) not in positioned
+        ),
         holdings=tuple(holdings),
         # No baseline: the audit is a snapshot, and the drift it reports is
         # against the targets rather than against an earlier morning.
@@ -396,7 +440,18 @@ def _mix_lines(audit: Audit) -> list[str]:
     # same distinction, in the same words.
     gap: float = audit.total - audit.invested
 
-    if gap >= CENT:
+    if abs(gap) >= CENT and not audit.complete:
+        # Not called cash or debt: an account or a position with no stated
+        # value moves this gap by exactly its missing amount, and naming the
+        # result "borrowed" would be a claim about money nobody measured.
+        lines.append(
+            f"[-] The accounts report {_money(audit.total)} against "
+            f"{_money(audit.invested)} in positions, and some values are "
+            "missing, so the difference is not broken down. The shares "
+            "below are of what is invested."
+        )
+
+    elif gap >= CENT:
         lines.append(
             f"[*] Plus {_money(gap)} in the accounts and in no position; "
             "the shares below are of what is invested."
@@ -551,6 +606,31 @@ def _fee_lines(audit: Audit) -> list[str]:
     return lines
 
 
+def _empty_line(audit: Audit) -> str:
+    """
+    Why there is nothing to audit, as far as the audit itself can tell.
+
+    "Run a broker first" only when nothing at all came back. An account that
+    reports a balance and no positions -- a pre-aggregated 529 -- has run, and
+    running it again will not produce a breakdown it never gives.
+    :param audit: The findings, with no holdings
+    :return: The line
+    :rtype: str
+    """
+
+    if audit.balance_only:
+        return (
+            f"[-] No positions to audit: {audit.balance_only} account"
+            f"{'s' if audit.balance_only != 1 else ''} report "
+            f"{_money(audit.total)} with no breakdown into funds."
+        )
+
+    if audit.skipped or audit.unreadable:
+        return f"[-] No positions to audit in {audit.currency}."
+
+    return "[-] No positions to audit; run a broker first."
+
+
 def report(audit: Audit) -> list[str]:
     """
     The audit as the lines ``stonksmithdb audit`` prints.
@@ -566,12 +646,7 @@ def report(audit: Audit) -> list[str]:
     lines: list[str] = (
         [*_mix_lines(audit), *_overlap_lines(audit), *_fee_lines(audit)]
         if audit.holdings
-        else [
-            "[-] No positions to audit"
-            + (f" in {audit.currency}" if audit.skipped or audit.unreadable else "")
-            + ("" if audit.skipped or audit.unreadable else "; run a broker first")
-            + "."
-        ]
+        else [_empty_line(audit)]
     )
 
     if audit.skipped:

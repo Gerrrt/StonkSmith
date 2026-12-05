@@ -167,6 +167,44 @@ class AccountsAndCash(unittest.TestCase):
         self.assertNotIn("of the money", lines)
 
 
+def account(value: float | None, name: str = "Brokerage") -> AccountRow:
+    """One account row, keyed as ``held`` keys its positions."""
+
+    return AccountRow(
+        broker="snaptrade",
+        source="snaptrade",
+        account=name,
+        account_key=f"snaptrade-{name}",
+        value=value,
+    )
+
+
+class TheGapIsOnlyCashWhenEverythingWasValued(unittest.TestCase):
+    def test_an_unvalued_account_is_not_reported_as_borrowing(self) -> None:
+        portfolio = Portfolio(accounts=(account(None),), holdings=(held("VTI", 100.0),))
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertNotIn("borrowed", lines)
+        self.assertIn("some values are missing", lines)
+
+    def test_an_unvalued_position_is_not_reported_as_cash(self) -> None:
+        portfolio = Portfolio(
+            accounts=(account(100.0),),
+            holdings=(held("VTI", 70.0), held("VXUS", None)),
+        )
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertNotIn("in no position", lines)
+        self.assertIn("some values are missing", lines)
+
+    def test_a_complete_negative_gap_is_borrowing(self) -> None:
+        portfolio = Portfolio(
+            accounts=(account(100.0),), holdings=(held("VTI", 130.0),)
+        )
+
+        self.assertIn("Less $30.00 borrowed", "\n".join(report(audit(portfolio))))
+
+
 class FeesCoverOnlyWhatWasStated(unittest.TestCase):
     def test_an_unpriced_fund_is_listed_and_not_priced_at_zero(self) -> None:
         result = audit()
@@ -231,6 +269,19 @@ class TheMixNamesWhatItCannotPlace(unittest.TestCase):
 
         self.assertEqual([h.symbol for h in audit(portfolio).holdings], [NO_SYMBOL])
 
+    def test_positions_with_no_symbol_in_two_accounts_are_not_one_fund(self) -> None:
+        portfolio = Portfolio(
+            holdings=(
+                held(None, 100.0, account="401k", broker="401k"),
+                held(None, 200.0, account="529 Plan", broker="schwab529plan"),
+                held(None, 50.0, account="401k", broker="401k"),
+            )
+        )
+        result = audit(portfolio)
+
+        self.assertEqual(sorted(h.value for h in result.holdings), [150.0, 200.0])
+        self.assertEqual(result.spread, ())
+
 
 class WhatCannotBeSummedIsCounted(unittest.TestCase):
     def test_another_currency_and_no_value_are_left_out_and_counted(self) -> None:
@@ -252,6 +303,13 @@ class WhatCannotBeSummedIsCounted(unittest.TestCase):
             report(audit(Portfolio())),
             ["[-] No positions to audit; run a broker first."],
         )
+
+    def test_balance_only_accounts_are_reported_not_sent_to_rerun(self) -> None:
+        portfolio = Portfolio(accounts=(account(1234.56, name="529 Plan"),))
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertIn("1 account report $1,234.56 with no breakdown", lines)
+        self.assertNotIn("run a broker first", lines)
 
     def test_nothing_left_to_audit_still_says_why(self) -> None:
         portfolio = Portfolio(
