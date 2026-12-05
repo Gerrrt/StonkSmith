@@ -20,6 +20,15 @@ the two disagree.
   difference, and where the medical path stands on the regular date. A rating
   under 30% short of twenty years fails as severance rather than printing a
   pension. See [*A medical retirement*](docs/retirement.md#a-medical-retirement).
+- **`stonksmithdb alerts` posts a desktop notification when something needs
+  you.** Four rules: the portfolio moving past `[ALERTS] portfolio_move`
+  percent on the Net Worth axis, a position's price moving past
+  `position_move`, an account gone stale, and an asset class outside
+  `[ALLOCATION] drift_band` of its target. A standing alert is posted once and
+  held for `repeat_days`. The banner carries no dollar amounts or account
+  names unless `show_details` is set, and the text reaches `osascript` as an
+  argument rather than as AppleScript source. The nightly agent runs it last.
+  See [*The alerts step*](docs/scheduling.md#the-alerts-step-is-the-one-that-reaches-a-person).
 - **`stonksmithdb audit` reports what only shows across every account.** The
   asset-class mix against its targets, with unclassified symbols named; one index
   held under several tickers (declared in the new `[ALLOCATION] tracks`) with what
