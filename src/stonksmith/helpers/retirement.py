@@ -310,7 +310,9 @@ def project_pension(
     # Under 36 months of service the average is over the months served, not
     # 36 (10 U.S.C. 1407(c)). Only a medical retirement can be that short, and
     # reaching back before the BASD would price pay that was never earned.
-    for back in range(min(HIGH_THREE_MONTHS, served), 0, -1):
+    # Less than one completed month still prices one, from the BASD, rather
+    # than averaging nothing into a pay base of zero.
+    for back in range(min(HIGH_THREE_MONTHS, max(served, 1)), 0, -1):
         month: dt.date = add_months(retire_on.replace(day=1), -back)
         # A BASD after the first puts the first month served partly before
         # service: price it from the BASD, so the band is one actually held.

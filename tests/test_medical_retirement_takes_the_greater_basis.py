@@ -163,6 +163,25 @@ class MedicalFormulaTests(unittest.TestCase):
         self.assertEqual(min(priced), basd)
         self.assertAlmostEqual(pension.high_three, 5000.0)
 
+    def test_under_a_month_of_service_still_has_a_pay_base(self) -> None:
+        basd = dt.date(2026, 12, 1)
+        pension = project_pension(
+            plan="brs",
+            retire_on=dt.date(2026, 12, 15),
+            basd=basd,
+            current_grade="W-1",
+            promotions=[],
+            pay_for=lambda grade, day: 5000.0 if day >= basd else None,
+            table_year=2026,
+            raise_percent=0.0,
+        )
+
+        self.assertEqual(pension.months_of_service, 0)
+        self.assertAlmostEqual(pension.high_three, 5000.0)
+        self.assertAlmostEqual(
+            medical_pension(longevity=pension, rating=60, tdrl=False).monthly, 3000.0
+        )
+
     def test_a_mid_month_basd_prices_the_first_month_from_the_basd(self) -> None:
         basd = dt.date(2025, 1, 15)
         priced: list[dt.date] = []
