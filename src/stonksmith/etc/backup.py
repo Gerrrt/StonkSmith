@@ -92,6 +92,9 @@ SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 MAX_MEMBERS = 4096
 MAX_TOTAL_BYTES = 2 * 1024**3
 
+#: More than any identity file holds; a read stops here.
+MAX_IDENTITY_BYTES = 1024**2
+
 #: The first line of a passphrase-encrypted age file, which is how an identity
 #: kept under ``age -p`` is told apart from a plain one.
 AGE_HEADER = b"age-encryption.org/v1"
@@ -124,6 +127,21 @@ class Report:
 
         self.lines.append(text)
         self.failed = True
+
+
+def printable(text: object, limit: int = 200) -> str:
+    """
+    Text from an archive made safe to print: no control characters, bounded.
+
+    A table name, an integrity-check message or a manifest note can all carry
+    an escape sequence, and each would otherwise go straight to a terminal.
+    :param text: Anything that came out of an archive
+    :param limit: The most characters to keep
+    :return: The printable part
+    :rtype: str
+    """
+
+    return "".join(c for c in str(text) if c.isprintable())[:limit]
 
 
 def archive_name(at: dt.datetime) -> str:
@@ -324,7 +342,20 @@ def _read_members(blob: bytes) -> dict[str, bytes]:
     total: int = 0
 
     try:
-        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
+        # Decompressed with a bound first, then parsed. tarfile reads a PAX
+        # header's body before it yields the member, so a per-member check
+        # alone would let compressed metadata expand without limit.
+        with gzip.GzipFile(fileobj=io.BytesIO(blob), mode="rb") as zipped:
+            plain: bytes = zipped.read(MAX_TOTAL_BYTES + 1)
+
+    except (OSError, EOFError) as e:
+        raise BackupError(f"archive is not a readable tarball: {e}") from e
+
+    if len(plain) > MAX_TOTAL_BYTES:
+        raise BackupError("archive is larger than any backup this makes")
+
+    try:
+        with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as tar:
             for count, member in enumerate(tar, start=1):
                 total += member.size
 
@@ -462,13 +493,17 @@ def load_identities(
     warnings: list[str] = []
 
     if source == "-":
-        raw: bytes = (stdin if stdin is not None else sys.stdin.buffer).read()
+        raw: bytes = (stdin if stdin is not None else sys.stdin.buffer).read(
+            MAX_IDENTITY_BYTES
+        )
 
     else:
         path: Path = Path(source).expanduser()
 
         try:
-            raw = path.read_bytes()
+            with path.open("rb") as handle:
+                raw = handle.read(MAX_IDENTITY_BYTES)
+
             mode: int = stat.S_IMODE(path.stat().st_mode)
 
         except OSError as e:
@@ -513,8 +548,15 @@ def write_new(path: Path, data: bytes) -> None:
     """
     Write a file owner-only, and never over one that exists.
 
-    Through a partial file renamed into place, so a run killed mid-write leaves
-    a ``.partial`` and not a truncated archive with a valid name.
+    Through a partial file hard-linked into place, so a run killed mid-write
+    leaves a ``.partial`` and not a truncated archive with a valid name. A link
+    is the publication step because, unlike a rename, it refuses a destination
+    that exists at that moment: an ``exists()`` check beforehand only narrows
+    the race, and the file it can lose is a private key.
+
+    On a filesystem without hard links (exFAT, some network mounts) the bytes
+    are written straight to the destination, opened with ``O_EXCL``. That gives
+    up atomicity, never the refusal to overwrite.
     :param path: Where
     :param data: What
     :raises BackupError: When the file already exists
@@ -534,10 +576,39 @@ def write_new(path: Path, data: bytes) -> None:
             handle.flush()
             os.fsync(handle.fileno())
 
-        partial.replace(path)
+        try:
+            os.link(partial, path)
+
+        except FileExistsError as e:
+            raise BackupError(f"{path} already exists; not overwriting it") from e
+
+        except OSError:
+            _write_exclusive(path=path, data=data)
 
     finally:
         partial.unlink(missing_ok=True)
+
+
+def _write_exclusive(path: Path, data: bytes) -> None:
+    """
+    Write a file that must not already exist, without a link.
+    :param path: Where
+    :param data: What
+    :raises BackupError: When the file already exists
+    """
+
+    try:
+        descriptor: int = os.open(
+            path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, OWNER_ONLY_FILE
+        )
+
+    except FileExistsError as e:
+        raise BackupError(f"{path} already exists; not overwriting it") from e
+
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def retained(
@@ -766,11 +837,13 @@ def check(members: dict[str, bytes], workspaces: Path) -> Report:
                 tables, rows = _rows(connection=copy)
 
         except sqlite3.Error as e:
-            report.fail(f"[-] {name}: will not open: {type(e).__name__}: {e}")
+            report.fail(
+                f"[-] {name}: will not open: {type(e).__name__}: {printable(e)}"
+            )
             continue
 
         if verdict != "ok":
-            report.fail(f"[-] {name}: integrity check says {verdict}")
+            report.fail(f"[-] {name}: integrity check says {printable(verdict)}")
             continue
 
         _, workspace, filename = name.split("/")
@@ -864,6 +937,7 @@ def run_make(
     workspaces: Path,
     config: Path,
     now: dt.datetime,
+    may_prune: bool = True,
 ) -> Report:
     """
     Make tonight's archive, then prune -- but only after a whole backup.
@@ -881,6 +955,10 @@ def run_make(
     :param workspaces: The workspaces directory
     :param config: The config file
     :param now: The moment the archive is stamped with
+    :param may_prune: False when [BACKUP] had a refused value. A mistyped
+        recipient beside a valid spare still gets a backup, but pruning then
+        could delete the last archives the intended key opens, and a refused
+        keep_* would prune by a number nobody chose.
     :return: What happened
     :rtype: Report
     """
@@ -917,6 +995,10 @@ def run_make(
 
     if report.failed:
         report.say("[*] Not pruning: this backup is incomplete.")
+        return report
+
+    if not may_prune:
+        report.fail("[-] Not pruning: [BACKUP] has a refused setting; fix it first.")
         return report
 
     pruned: Report = prune(
@@ -1034,6 +1116,11 @@ def run_open(
         for warning in warnings:
             report.say(f"[!] {warning}")
 
+        if path.stat().st_size > MAX_TOTAL_BYTES:
+            # Before reading: a planted file under the newest name should cost
+            # a stat, not the machine's memory.
+            raise BackupError(f"{path.name} is larger than any backup this makes")
+
         members, manifest = unpack(
             blob=unseal(blob=path.read_bytes(), identities=identities)
         )
@@ -1048,10 +1135,8 @@ def run_open(
     skipped: object = manifest.get("skipped")
 
     for problem in skipped if isinstance(skipped, list) else []:
-        # Printable characters only: the manifest is the archive author's text,
-        # and an escape sequence in it would be written straight to a terminal.
-        shown: str = "".join(c for c in str(problem) if c.isprintable())[:200]
-        report.say(f"[!] Left out when it was made: {shown}")
+        # The manifest is the archive author's text.
+        report.say(f"[!] Left out when it was made: {printable(problem)}")
 
     checked: Report = check(members=members, workspaces=workspaces)
     report.lines.extend(checked.lines)

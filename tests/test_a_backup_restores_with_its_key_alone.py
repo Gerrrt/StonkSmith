@@ -329,6 +329,37 @@ class RefusalTests(Home):
         self.assertEqual(archive.read_bytes(), first)
         self.assertEqual([p.name for p in self.directory.iterdir()], [archive.name])
 
+    def test_a_file_appearing_after_the_check_is_still_not_overwritten(self) -> None:
+        # The race an exists() check cannot close: the destination turns up
+        # between the check and the publication. Seen as False here, it is.
+        target = self.root / "key.txt"
+        before = target.read_bytes()
+
+        with (
+            patch.object(Path, "exists", return_value=False),
+            self.assertRaises(backup.BackupError),
+        ):
+            backup.write_new(path=target, data=b"a different key")
+
+        self.assertEqual(target.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in self.root.glob(".*partial")), [])
+
+    def test_without_hard_links_it_still_refuses_to_overwrite(self) -> None:
+        unsupported = OSError(95, "Operation not supported")
+        fresh = self.root / "fresh.bin"
+
+        with patch.object(backup.os, "link", side_effect=unsupported):
+            backup.write_new(path=fresh, data=b"written")
+
+            with (
+                patch.object(Path, "exists", return_value=False),
+                self.assertRaises(backup.BackupError),
+            ):
+                backup.write_new(path=fresh, data=b"again")
+
+        self.assertEqual(fresh.read_bytes(), b"written")
+        self.assertEqual(fresh.stat().st_mode & 0o777, 0o600)
+
     def test_no_databases_is_a_failure(self) -> None:
         report = backup.run_make(
             recipients=(self.recipient,),
@@ -587,6 +618,34 @@ class ShellTests(Home):
         self.assertIn("[-] [BACKUP] recipients line 'x'.", output)
         self.assertEqual(len(backup.archives(directory=self.directory)), 1)
 
+    def test_a_quoted_path_with_a_space_is_one_argument(self) -> None:
+        spaced = self.root / "my keys"
+        spaced.mkdir()
+
+        failed, output = self._run(f'keygen "{spaced / "k.txt"}"', BackupSettings())
+
+        self.assertFalse(failed, output)
+        self.assertTrue((spaced / "k.txt").is_file())
+
+    def test_a_refused_setting_does_not_prune(self) -> None:
+        # A mistyped recipient beside a valid spare: the spare gets tonight's
+        # archive, but pruning could delete the last ones the meant key opens.
+        settings = BackupSettings(
+            recipients=(self.recipient,), directory=self.directory, keep_daily=1
+        )
+        old = NOW - dt.timedelta(days=30)
+        self.make(now=old)
+
+        failed, output = self._run("", settings, refused=["recipients line 'x'"])
+
+        self.assertTrue(failed)
+        self.assertIn("Not pruning: [BACKUP] has a refused setting", output)
+        self.assertIn(
+            backup.archive_name(at=old),
+            [p.name for p in backup.archives(directory=self.directory)],
+        )
+        self.assertEqual(len(backup.archives(directory=self.directory)), 2)
+
     def test_keygen_through_the_shell(self) -> None:
         failed, output = self._run(f"keygen {self.root / 'k2.txt'}", BackupSettings())
 
@@ -615,7 +674,9 @@ class TheCommandWritesOnlyTheArchive(unittest.TestCase):
         )
 
         identity = x25519.Identity.generate()
-        self.key = self.home / "key.txt"
+        # A space in the path: argv has to reach the command as one argument.
+        (self.home / "my keys").mkdir()
+        self.key = self.home / "my keys" / "key.txt"
         self.key.write_text(f"{identity}\n")
         self.key.chmod(0o600)
         conf = self.home / ".stonksmith" / "stonksmith.conf"

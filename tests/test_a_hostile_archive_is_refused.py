@@ -35,6 +35,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 import pyrage
 from pyrage import x25519
@@ -213,6 +214,52 @@ class HostileArchives(unittest.TestCase):
         many = [(f"workspaces/w{i}/t.db", b"") for i in range(backup.MAX_MEMBERS + 1)]
 
         self.assert_refused(tarball(many), "larger than any backup")
+
+    def test_a_pax_header_cannot_expand_past_the_bound(self) -> None:
+        # tarfile reads a PAX header's body before yielding a member, so the
+        # bound has to be on the decompressed stream, not on member sizes.
+        info = tarfile.TarInfo(name=backup.MANIFEST)
+        info.pax_headers = {"comment": "x" * 50_000}
+        buffer = io.BytesIO()
+
+        with (
+            gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as zipped,
+            tarfile.open(fileobj=zipped, mode="w", format=tarfile.PAX_FORMAT) as tar,
+        ):
+            tar.addfile(tarinfo=info, fileobj=io.BytesIO(b""))
+
+        with patch.object(backup, "MAX_TOTAL_BYTES", 10_000):
+            self.assert_refused(buffer.getvalue(), "larger than any backup")
+
+    def test_an_oversized_file_is_refused_before_it_is_read(self) -> None:
+        (self.directory / backup.archive_name(at=NOW)).write_bytes(b"\0" * 20_000)
+
+        with (
+            patch.object(backup, "MAX_TOTAL_BYTES", 10_000),
+            patch.object(Path, "read_bytes", side_effect=AssertionError("read")),
+        ):
+            report = backup.run_open(
+                identity=str(self.key),
+                archive="",
+                directory=self.directory,
+                workspaces=self.workspaces,
+                config=self.config,
+                write=False,
+            )
+
+        self.assertTrue(report.failed)
+        self.assertIn("larger than any backup", report.lines[-1])
+
+    def test_a_sqlite_error_cannot_write_to_the_terminal(self) -> None:
+        files = {"workspaces/default/tsp.db": database()}
+        hostile = sqlite3.DatabaseError("\x1b]0;pwned\x07no such table")
+
+        with patch.object(backup, "_open_image", side_effect=hostile):
+            report = backup.check(members=files, workspaces=self.workspaces)
+
+        self.assertTrue(report.failed)
+        self.assertFalse(any("\x1b" in line or "\x07" in line for line in report.lines))
+        self.assertEqual(backup.printable("a\x1b[2Jb" * 100, limit=5), "a[2Jb")
 
     def test_a_vouched_for_database_that_is_not_one(self) -> None:
         # Every checksum matches, so only opening it can tell.

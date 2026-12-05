@@ -5,6 +5,7 @@ Create database engine for stonksmith
 import cmd
 import configparser
 import datetime as dt
+import shlex
 from pathlib import Path
 from sys import argv
 from typing import TYPE_CHECKING, Any
@@ -1251,7 +1252,13 @@ class StonkSmithDBMenu(cmd.Cmd):
         from stonksmith.etc.paths import config_path as live_config
         from stonksmith.etc.paths import ws_path as workspaces
 
-        words: list[str] = line.split()
+        try:
+            # Quote-aware, so a key or archive path can contain a space.
+            words: list[str] = shlex.split(line)
+
+        except ValueError:
+            words = ["?"]
+
         verb: str = words[0].lower() if words else ""
         rest: list[str] = words[1:]
         now: dt.datetime = dt.datetime.now(tz=dt.UTC).replace(microsecond=0)
@@ -1284,10 +1291,8 @@ class StonkSmithDBMenu(cmd.Cmd):
                 workspaces=workspaces,
                 config=live_config,
                 now=now,
+                may_prune=not refused,
             )
-            # A refused recipient is a key somebody meant to encrypt to; the
-            # archive opens for the others and not for that one.
-            report.failed = report.failed or bool(refused)
 
         else:
             report = backup.Report()
@@ -1586,7 +1591,10 @@ def main() -> None:
     # already worked -- do_EOF quits cleanly -- but it exits 0 however the
     # command went, and a scheduled step that cannot fail is one that stops
     # working silently. This form reports.
-    command: str = " ".join(argv[1:]).strip()
+    # shlex.join, not " ".join: a path with a space in it -- `backup drill
+    # "~/My Keys/backup.key"` -- has to reach the command as one argument.
+    # Words with nothing to quote come through exactly as before.
+    command: str = shlex.join(argv[1:]).strip()
     read_only: bool = bool(command) and command.split()[0] in (
         READ_ONLY_COMMANDS | STATE_ONLY_COMMANDS
     )
