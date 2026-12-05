@@ -11,6 +11,14 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb audit` reports what only shows across every account.** The
+  asset-class mix against its targets, with unclassified symbols named; one index
+  held under several tickers (declared in the new `[ALLOCATION] tracks`) with what
+  it would cost at the cheapest of them; one fund held in several accounts; and the
+  value-weighted fee in dollars a year, with funds above `[FEES] flag_above`
+  (0.25% by default) named and funds with no stated ratio listed rather than priced
+  at zero. Read-only, and the demo runs it. See
+  [*The allocation and fee audit*](docs/audit.md).
 - **`stonksmith-demo` runs the whole read-only path on an invented household.**
   One command builds a throwaway home with ninety days of made-up accounts and
   runs the brief, `stale` and `retirement` against it, with `HOME` pointed at
