@@ -578,7 +578,9 @@ def covered_through(portfolio: Portfolio, account_key: str) -> dt.date | None:
     dates: list[dt.date] = []
 
     for holding in portfolio.holdings:
-        if holding.account_key != account_key:
+        # Keys are unique within a broker, not across them, so another
+        # broker's holding under the same key says nothing about this count.
+        if holding.broker != "tsp" or holding.account_key != account_key:
             continue
 
         try:
@@ -588,6 +590,28 @@ def covered_through(portfolio: Portfolio, account_key: str) -> dt.date | None:
             continue
 
     return max(dates) if dates else None
+
+
+def included_tsp(portfolio: Portfolio, excluded: tuple[str, ...]) -> bool:
+    """
+    Whether any TSP account is part of the retirement portfolio.
+
+    When none is -- every TSP account excluded, or none in the workspace --
+    the TSP's future deposits have nowhere to land, and projecting them
+    would bring an account the operator left out back in through its
+    contributions.
+    :param portfolio: The workspace as read
+    :param excluded: Labels [RETIREMENT] exclude_accounts names
+    :return: True when at least one TSP account counts
+    :rtype: bool
+    """
+
+    return any(
+        row.broker == "tsp"
+        and not row.beneficiary
+        and account_label(row=row) not in excluded
+        for row in portfolio.accounts
+    )
 
 
 def missed_postings(
@@ -787,6 +811,16 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
         portfolio=portfolio, excluded=settings.exclude_accounts, report=report
     )
 
+    if percent and not included_tsp(
+        portfolio=portfolio, excluded=settings.exclude_accounts
+    ):
+        report.say(
+            mark="*",
+            text="No TSP account is in the portfolio, so its future "
+            "contributions are left out too.",
+        )
+        percent = 0.0
+
     behind_tsp: list[str] = (
         missed_postings(
             portfolio=portfolio, excluded=settings.exclude_accounts, today=today
@@ -800,6 +834,7 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
             f"{behind}, so contributions since are in neither the balance nor "
             "the projection. Run `stonksmith tsp -M tsp` to bring it current."
         )
+
     paid = Contributions.scheduled(
         retire_on=career.retire_on,
         career=career,

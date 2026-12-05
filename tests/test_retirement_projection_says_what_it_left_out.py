@@ -566,5 +566,42 @@ class StatedHistory(_Cached):
         self.assertFalse(report.failed, self.text(report))
 
 
+class OtherBrokersHoldings(_Cached):
+    config_body = StaleTspBalance.config_body
+
+    def test_a_same_key_holding_elsewhere_does_not_count_as_coverage(self) -> None:
+        tsp = StaleTspBalance.portfolio(self, "2026-12-03", "2026-11-01")
+        portfolio = Portfolio(
+            accounts=tsp.accounts,
+            holdings=(
+                *tsp.holdings,
+                HoldingRow(
+                    broker="ally",
+                    source="ally",
+                    account="Brokerage",
+                    account_key="a",
+                    units_as_of="2026-12-02",
+                ),
+            ),
+        )
+
+        report = self.run_report(portfolio=portfolio)
+
+        self.assertTrue(report.failed)
+        self.assertIn("has units through 2026-11-01", self.text(report))
+
+
+class TspExcluded(_Cached):
+    config_body = CAREER + "return_percent = 0\nexclude_accounts =\n    tsp / TSP\n"
+
+    def test_an_excluded_tsp_brings_no_contributions_back_in(self) -> None:
+        text = self.text(self.run_report())
+
+        self.assertIn("No TSP account is in the portfolio", text)
+        # The 500 manual account alone, at 0%: with the TSP's deposits
+        # projected anyway it would end well above where it starts.
+        self.assertIn("$500.00 today, $500.00 by", text)
+
+
 if __name__ == "__main__":
     unittest.main()
