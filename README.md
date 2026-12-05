@@ -139,8 +139,8 @@ uv run stonksmith-demo
 
 That builds a throwaway home directory, fills it with ninety days of an invented
 household's accounts (a brokerage, a TSP, a 529 and a child's Trump Account), and
-runs the morning brief, the freshness check and the retirement projection
-against it. It points `HOME` at that directory for every step, so it never reads
+runs the morning brief, the freshness check, the allocation and fee audit and
+the retirement projection against it. It points `HOME` at that directory for every step, so it never reads
 or writes your own `~/.stonksmith`. Pass `--out DIR` to keep it somewhere
 specific; the path to the rendered brief is printed at the end.
 
@@ -425,6 +425,16 @@ uv run stonksmithdb retirement
 
 Set `[RETIREMENT] retire_on` first. What it computes, and every assumption it
 prints, is [`docs/retirement.md`](docs/retirement.md).
+
+See the mix across every account at once, one index held under several tickers,
+and what the funds cost a year, with any fund above a threshold named:
+
+```bash
+uv run stonksmithdb audit
+```
+
+It reads `[ALLOCATION]` and `[FEES]`; [`docs/audit.md`](docs/audit.md) is the
+detail.
 
 ### The sheet
 
