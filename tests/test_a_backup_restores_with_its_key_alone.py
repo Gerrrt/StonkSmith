@@ -255,6 +255,9 @@ class SnapshotTests(Home):
         live = self.workspaces / "default" / "tsp.db"
 
         with closing(sqlite3.connect(live)) as db:
+            # Off explicitly: some SQLite builds default it on and zero a
+            # deleted cell, which leaves this test nothing to look for.
+            db.execute("PRAGMA secure_delete = OFF")
             db.executemany(
                 "INSERT INTO accounts (name) VALUES (?)",
                 [("GONE-SECRET-" + "x" * 200,) for _ in range(50)],
