@@ -452,6 +452,22 @@ uv run stonksmithdb audit
 It reads `[ALLOCATION]` and `[FEES]`; [`docs/audit.md`](docs/audit.md) is the
 detail.
 
+Back up every workspace, encrypted to a key that does not live on this machine,
+and prove the backup restores:
+
+```bash
+uv run stonksmithdb backup keygen ~/stonksmith-backup.key  # once; move the key off the machine
+uv run stonksmithdb backup                                 # the nightly agent runs this
+uv run stonksmithdb backup drill ~/stonksmith-backup.key   # decrypt and check, write nothing
+uv run stonksmithdb backup restore ~/stonksmith-backup.key # into new workspaces, overwriting nothing
+```
+
+Archives are age-encrypted to the public keys in `[BACKUP] recipients` and pruned
+by daily, weekly and monthly retention. The nightly agent needs no secret to make
+them. A crafted archive is refused rather than extracted.
+[`docs/backups.md`](docs/backups.md) covers the key handling, retention, the
+drill and the threat model.
+
 ### The sheet
 
 **StonkSmith owns five tabs and refuses to touch anything else.** `Accounts`,
@@ -644,6 +660,12 @@ Current safeguards:
   and the database is rebuilt with a `VACUUM` so the cleared bytes do not stay
   behind in a freed page. `vacuum` in `stonksmithdb` runs that rebuild on
   demand, for a workspace that migrated before it existed.
+
+- **Backups are encrypted to a key the machine does not hold.**
+  `stonksmithdb backup` encrypts with age to public keys in the config. The
+  private key is needed only to restore, so a stolen laptop or a synced folder
+  sees only ciphertext. `backup drill` proves an archive restores
+  ([the design](docs/backups.md)).
 
 - **Everything StonkSmith writes is owner-only** — `0600` for files, `0700` for
   the directories under `~/.stonksmith`. That covers the databases, the config,

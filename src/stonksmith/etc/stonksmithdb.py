@@ -5,6 +5,7 @@ Create database engine for stonksmith
 import cmd
 import configparser
 import datetime as dt
+import shlex
 from pathlib import Path
 from sys import argv
 from typing import TYPE_CHECKING, Any
@@ -68,6 +69,8 @@ class StonkSmithDBMenu(cmd.Cmd):
         "    brief [peek|--no-open]  what changed since the last brief\n"
         "    dividends         refresh what each holding pays per share\n"
         "    alerts [peek|test]  notify about big moves, stale accounts, drift\n"
+        "    backup [list|drill|restore|keygen]  encrypted backups, and the "
+        "drill\n"
         "    vacuum            rebuild the databases so freed pages stop "
         "carrying\n"
         "    help              commands at this level\n"
@@ -1225,6 +1228,86 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         return None
 
+    def do_backup(self, line: str) -> None:
+        """
+        Encrypted backups of every workspace: make, list, drill, restore, keygen.
+
+        ``backup`` makes one and prunes by [BACKUP] keep_*. ``backup list``
+        shows them. ``backup drill <identity> [archive]`` decrypts and checks
+        one in memory. ``backup restore <identity> [archive]`` does the drill
+        and then writes the archive back as new workspaces, overwriting
+        nothing. ``backup keygen <file>`` writes a key pair's private half and
+        prints the public one. etc/backup.py has the reasoning.
+
+        In STATE_ONLY_COMMANDS: it runs no setup and writes no config, and what
+        it does write is its own -- archives, a restored workspace, a key file.
+        :param line: The subcommand and its arguments
+        :return: None
+        """
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these read the config and load a Rust extension.
+        from stonksmith.etc import backup
+        from stonksmith.etc.config import get_backup
+        from stonksmith.etc.paths import config_path as live_config
+        from stonksmith.etc.paths import ws_path as workspaces
+
+        try:
+            # Quote-aware, so a key or archive path can contain a space.
+            words: list[str] = shlex.split(line)
+
+        except ValueError:
+            words = ["?"]
+
+        verb: str = words[0].lower() if words else ""
+        rest: list[str] = words[1:]
+        now: dt.datetime = dt.datetime.now(tz=dt.UTC).replace(microsecond=0)
+        settings, refused = get_backup()
+
+        for problem in refused:
+            print(f"[-] [BACKUP] {problem}.")
+
+        if verb in {"drill", "restore"} and 1 <= len(rest) <= 2:
+            report: backup.Report = backup.run_open(
+                identity=rest[0],
+                archive=rest[1] if len(rest) > 1 else "",
+                directory=settings.directory,
+                workspaces=workspaces,
+                config=live_config,
+                write=verb == "restore",
+            )
+
+        elif verb == "keygen" and len(rest) <= 1:
+            report = backup.run_keygen(path=rest[0] if rest else "", now=now)
+
+        elif verb == "list" and not rest:
+            report = backup.run_list(directory=settings.directory, now=now)
+
+        elif not words:
+            report = backup.run_make(
+                recipients=settings.recipients,
+                directory=settings.directory,
+                keep=(settings.keep_daily, settings.keep_weekly, settings.keep_monthly),
+                workspaces=workspaces,
+                config=live_config,
+                now=now,
+                may_prune=not refused,
+            )
+
+        else:
+            report = backup.Report()
+            report.fail(
+                "[-] Usage: backup | backup list | backup drill <identity> "
+                "[archive] | backup restore <identity> [archive] | "
+                "backup keygen <file>"
+            )
+
+        for text in report.lines:
+            print(text)
+
+        if report.failed:
+            self.failed = True
+
     def do_vacuum(self, line: str) -> None:
         """
         Rebuild every database in the workspace, so freed pages stop carrying.
@@ -1449,7 +1532,12 @@ READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement", "audit"})
 #: posted so it does not post it again, and that file is the only thing it may
 #: write: `alerts peek` and `alerts test` write nothing at all. Kept apart from
 #: READ_ONLY_COMMANDS so that set goes on meaning "changes no file".
-STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts"})
+#:
+#: `backup` is the second. Its files are its own too -- the archive it makes,
+#: the workspace a restore writes, a key file -- and it never touches the
+#: config or a live database: each is read through a read-only SQLite URI.
+#: `backup list` and `backup drill` write nothing at all.
+STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts", "backup"})
 
 
 def initialize_db(logger: StonkSmithAdapter) -> None:
@@ -1503,7 +1591,10 @@ def main() -> None:
     # already worked -- do_EOF quits cleanly -- but it exits 0 however the
     # command went, and a scheduled step that cannot fail is one that stops
     # working silently. This form reports.
-    command: str = " ".join(argv[1:]).strip()
+    # shlex.join, not " ".join: a path with a space in it -- `backup drill
+    # "~/My Keys/backup.key"` -- has to reach the command as one argument.
+    # Words with nothing to quote come through exactly as before.
+    command: str = shlex.join(argv[1:]).strip()
     read_only: bool = bool(command) and command.split()[0] in (
         READ_ONLY_COMMANDS | STATE_ONLY_COMMANDS
     )

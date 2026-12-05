@@ -11,6 +11,17 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb backup` makes encrypted backups, and `backup drill` proves
+  one restores.** Every workspace's databases and the config go into one
+  archive, encrypted with age (through the new `pyrage` dependency) to the
+  X25519 public keys in `[BACKUP] recipients`, so the machine that makes a
+  backup cannot read one. `backup keygen` makes the key pair. `backup drill`
+  decrypts and integrity-checks in memory and writes nothing. `backup restore`
+  writes new `<workspace>-restored-<stamp>` workspaces and overwrites nothing.
+  Retention is `keep_daily`, `keep_weekly` and `keep_monthly`. The nightly
+  agent and the crontab run `backup` after `stale`. A crafted archive is
+  refused rather than extracted. See [*Encrypted backups*](docs/backups.md).
+
 - **`stonksmithdb retirement` can set a medical retirement beside the regular
   one.** `[RETIREMENT] disability_percent` turns it on, with an optional
   `medical_retire_on` and `tdrl`. The benefit is the chapter 61 formula: the

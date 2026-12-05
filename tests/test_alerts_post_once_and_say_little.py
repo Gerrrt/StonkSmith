@@ -890,7 +890,7 @@ class StartupTests(unittest.TestCase):
         )
 
     def test_peek_and_test_change_no_file(self) -> None:
-        self.assertEqual(STATE_ONLY_COMMANDS, {"alerts"})
+        self.assertIn("alerts", STATE_ONLY_COMMANDS)
 
         for word in ("peek", "test"):
             with self.subTest(word=word):
