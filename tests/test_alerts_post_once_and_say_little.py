@@ -21,17 +21,21 @@ which comparisons it makes, and what it refuses to report.
 import datetime as dt
 import json
 import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from config_isolation import UserConfigMixin
+from home_isolation import isolated_home_env
 from keyring_isolation import MemoryKeyringMixin
 from stonksmith.etc import alerts
 from stonksmith.etc.alerts import Alert
 from stonksmith.etc.broker_db import BrokerDatabase
 from stonksmith.etc.config import AlertSettings, get_alerts
+from stonksmith.etc.demo import seed_home, write_history
 from stonksmith.etc.infrastructure import create_db_engine
 from stonksmith.etc.portfolio import (
     CARRIED,
@@ -42,9 +46,19 @@ from stonksmith.etc.portfolio import (
     Portfolio,
 )
 from stonksmith.etc.records import AccountIdentity
-from stonksmith.etc.stonksmithdb import StonkSmithDBMenu
+from stonksmith.etc.stonksmithdb import STATE_ONLY_COMMANDS, StonkSmithDBMenu
 
 TODAY = dt.date(2026, 12, 5)
+
+
+def survey(home: Path) -> dict[str, tuple[int, bytes]]:
+    """Every file under the home, with its modification time and contents."""
+
+    return {
+        str(path.relative_to(home)): (path.stat().st_mtime_ns, path.read_bytes())
+        for path in sorted(home.rglob("*"))
+        if path.is_file()
+    }
 
 
 def mark(account: str, date: str, value: float, basis: str = OBSERVED) -> NetWorthRow:
@@ -263,6 +277,28 @@ class StaleAndDriftTests(UserConfigMixin, unittest.TestCase):
         self.assertTrue(any(a.kind == "drift" for a in on))
         self.assertFalse(any(a.kind == "drift" for a in off))
 
+    def test_a_sold_position_stops_alerting(self) -> None:
+        # The history keeps every position ever held. A fund sold after a fall
+        # has the same last two readings forever, so the same key, and the hold
+        # would repost the fall every window for as long as the history lasts.
+        history = (
+            position(price=100.0, scraped_at="2026-12-03 18:30:00"),
+            position(price=50.0, scraped_at="2026-12-04 18:30:00"),
+        )
+        sold = alerts.evaluate(
+            portfolio=Portfolio(holdings=(), holdings_history=history),
+            settings=AlertSettings(),
+            today=TODAY,
+        )
+        held = alerts.evaluate(
+            portfolio=Portfolio(holdings=history[-1:], holdings_history=history),
+            settings=AlertSettings(),
+            today=TODAY,
+        )
+
+        self.assertFalse(any(a.kind == "position" for a in sold))
+        self.assertTrue(any(a.kind == "position" for a in held))
+
     def test_an_unreadable_database_is_an_alert(self) -> None:
         found = alerts.evaluate(
             portfolio=Portfolio(unreadable=(("ally", "file is not a database"),)),
@@ -382,33 +418,63 @@ class PostOnceTests(unittest.TestCase):
     def test_a_cleared_condition_is_forgotten(self) -> None:
         # So its return is news. Kept, it would hold the return for the rest of
         # the window -- exactly the night worth posting.
+        self.path.write_text(
+            json.dumps({"default": {"still": "2026-12-01", "cleared": "2026-12-01"}})
+        )
         alerts.remember(
             path=self.path,
+            workspace="default",
             alerts=[alert("still")],
             sent=[],
-            posted={"still": "2026-12-01", "cleared": "2026-12-01"},
             today=TODAY,
         )
 
-        self.assertEqual(alerts.read_posted(path=self.path), {"still": "2026-12-01"})
+        self.assertEqual(
+            alerts.read_posted(path=self.path, workspace="default"),
+            {"still": "2026-12-01"},
+        )
+
+    def test_one_workspace_neither_holds_nor_clears_another(self) -> None:
+        # The keys name no workspace -- move:portfolio:<date> is the same
+        # string in both -- so a shared table let one portfolio's banner hold
+        # the other's, and a quiet run in one cleared the other's holds.
+        alerts.remember(
+            path=self.path,
+            workspace="family",
+            alerts=[alert("move:portfolio:2026-12-04")],
+            sent=[alert("move:portfolio:2026-12-04")],
+            today=TODAY,
+        )
+        alerts.remember(
+            path=self.path, workspace="default", alerts=[], sent=[], today=TODAY
+        )
+
+        self.assertEqual(alerts.read_posted(path=self.path, workspace="default"), {})
+        self.assertEqual(
+            alerts.read_posted(path=self.path, workspace="family"),
+            {"move:portfolio:2026-12-04": TODAY.isoformat()},
+        )
 
     def test_what_was_sent_is_stamped_today(self) -> None:
         alerts.remember(
             path=self.path,
+            workspace="default",
             alerts=[alert("a")],
             sent=[alert("a")],
-            posted={},
             today=TODAY,
         )
 
-        self.assertEqual(alerts.read_posted(path=self.path), {"a": TODAY.isoformat()})
+        self.assertEqual(
+            alerts.read_posted(path=self.path, workspace="default"),
+            {"a": TODAY.isoformat()},
+        )
 
     def test_the_state_file_is_owner_only(self) -> None:
         alerts.remember(
             path=self.path,
+            workspace="default",
             alerts=[alert("a")],
             sent=[alert("a")],
-            posted={},
             today=TODAY,
         )
 
@@ -417,16 +483,18 @@ class PostOnceTests(unittest.TestCase):
     def test_a_corrupt_state_file_holds_nothing(self) -> None:
         # The cost of reading it as empty is one repeat banner. The cost of the
         # opposite is silence.
-        for text in ("{not json", "[1, 2]", ""):
+        for text in ("{not json", "[1, 2]", "", '{"default": [1]}'):
             with self.subTest(text=text):
                 self.path.write_text(text)
-                self.assertEqual(alerts.read_posted(path=self.path), {})
+                self.assertEqual(
+                    alerts.read_posted(path=self.path, workspace="default"), {}
+                )
 
-        self.path.write_text(json.dumps({"a": "not a date"}))
+        self.path.write_text(json.dumps({"default": {"a": "not a date"}}))
         self.assertEqual(
             alerts.due(
                 alerts=[alert("a")],
-                posted=alerts.read_posted(path=self.path),
+                posted=alerts.read_posted(path=self.path, workspace="default"),
                 today=TODAY,
                 repeat_days=7,
             ),
@@ -539,13 +607,13 @@ class ShellTests(UserConfigMixin, MemoryKeyringMixin, unittest.TestCase):
         db.shutdown_db()
 
     def _run(
-        self, line: str = "", binary: str | None = None
+        self, line: str = "", binary: str | None = None, outcome: str | None = None
     ) -> tuple[bool, str, MagicMock]:
         shell = StonkSmithDBMenu.__new__(StonkSmithDBMenu)
         shell.workspace = "default"
         shell.failed = False
         printed: list[str] = []
-        posting = MagicMock(return_value=None)
+        posting = MagicMock(return_value=outcome)
 
         with (
             patch("stonksmith.etc.portfolio.workspace_dir", str(object=self.root)),
@@ -573,6 +641,20 @@ class ShellTests(UserConfigMixin, MemoryKeyringMixin, unittest.TestCase):
         posting.assert_not_called()
         self.assertIn("posted already; held", output)
         self.assertIn("1 alerts, 0 new", output)
+
+    def test_a_failed_post_is_not_held(self) -> None:
+        # Recording it would hold, for repeat_days, a banner nobody saw.
+        self._write(broker="tsp", as_of="2026-01-31")
+
+        failed, _, posting = self._run(
+            binary="/usr/bin/osascript", outcome="not allowed"
+        )
+        self.assertTrue(failed)
+        self.assertEqual(posting.call_count, 1)
+
+        _, output, posting = self._run(binary="/usr/bin/osascript")
+        self.assertEqual(posting.call_count, 1)
+        self.assertIn("1 alerts, 1 new", output)
 
     def test_peek_records_nothing(self) -> None:
         self._write(broker="tsp", as_of="2026-01-31")
@@ -635,6 +717,84 @@ class ShellTests(UserConfigMixin, MemoryKeyringMixin, unittest.TestCase):
         self.assertTrue(failed)
         posting.assert_not_called()
         self.assertIn("Not something alerts understands", output)
+
+
+class RefusedTargetsTests(UserConfigMixin, unittest.TestCase):
+    config_body = (
+        "[ALLOCATION]\n"
+        "asset_classes =\n    VTI = US Stock\n"
+        "targets =\n    US Stock = 60\n    Bond = forty\n"
+    )
+
+    def test_a_refused_target_is_said_not_dropped(self) -> None:
+        # A refused line is a class the drift rule silently stops watching.
+        shell = StonkSmithDBMenu.__new__(StonkSmithDBMenu)
+        shell.workspace = "default"
+        shell.failed = False
+        printed: list[str] = []
+
+        with (
+            patch("stonksmith.etc.portfolio.read_workspace", return_value=Portfolio()),
+            patch(
+                "builtins.print",
+                side_effect=lambda *a: printed.append(" ".join(map(str, a))),
+            ),
+        ):
+            shell._raised(settings=AlertSettings(), today=TODAY)
+
+        self.assertTrue(any("Bond = forty" in line for line in printed), printed)
+
+
+class StartupTests(unittest.TestCase):
+    """`alerts` starts like a read: no setup, no config rewrite."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = Path(self._tmp.name)
+        today = dt.datetime.now(tz=dt.UTC).date()
+        seed_home(home=self.home, through=today)
+        write_history(
+            workspace=self.home / ".stonksmith" / "workspaces" / "default",
+            through=today,
+        )
+        conf = self.home / ".stonksmith" / "stonksmith.conf"
+        # A comment, and a backfillable option removed, so a config rewrite
+        # through configparser would show.
+        lines = [
+            line
+            for line in conf.read_text().splitlines()
+            if not line.startswith("open_browser")
+        ]
+        conf.write_text("# the operator's own note\n" + "\n".join(lines) + "\n")
+
+    def _changed_by(self, *words: str) -> list[str]:
+        before = survey(self.home)
+        done = subprocess.run(
+            [sys.executable, "-m", "stonksmith.etc.stonksmithdb", "alerts", *words],
+            env={**isolated_home_env(str(self.home)), "PATH": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        after = survey(self.home)
+
+        return sorted(
+            name
+            for name in before.keys() | after.keys()
+            if before.get(name) != after.get(name)
+        )
+
+    def test_peek_and_test_change_no_file(self) -> None:
+        self.assertEqual(STATE_ONLY_COMMANDS, {"alerts"})
+
+        for word in ("peek", "test"):
+            with self.subTest(word=word):
+                self.assertEqual(self._changed_by(word), [])
+
+    def test_a_real_run_writes_its_state_and_nothing_else(self) -> None:
+        self.assertEqual(self._changed_by(), [".stonksmith/alerts.json"])
 
 
 class InsistOnMacTests(UserConfigMixin, unittest.TestCase):

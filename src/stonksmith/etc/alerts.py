@@ -377,8 +377,17 @@ def evaluate(
     found += portfolio_move(
         series=portfolio.net_worth, threshold=settings.portfolio_move, details=details
     )
+    # Only what is held now. The history keeps every position ever held, and a
+    # fund sold the day after it fell would otherwise raise that fall forever:
+    # its last two readings never change again, so neither does its key, and
+    # the hold would repost it every window.
+    held: set[tuple[str, str, str]] = {
+        holding_key(row=row) for row in portfolio.holdings
+    }
     found += position_moves(
-        history=portfolio.holdings_history,
+        history=(
+            row for row in portfolio.holdings_history if holding_key(row=row) in held
+        ),
         threshold=settings.position_move,
         details=details,
     )
@@ -392,16 +401,16 @@ def evaluate(
     return found
 
 
-def read_posted(path: Path) -> dict[str, str]:
+def _read_state(path: Path) -> dict[str, dict[str, str]]:
     """
-    What has been posted, and on which day.
+    The whole state file: workspace to (alert key to ISO day posted).
 
     Anything unreadable reads as nothing posted. The cost of that is one repeat
     notification; the cost of the opposite -- a corrupt file that held every
     alert forever -- is silence, which is the cost this module exists to avoid.
     :param path: The state file
-    :return: Alert key to the ISO day it was last posted
-    :rtype: dict[str, str]
+    :return: What every workspace has posted
+    :rtype: dict[str, dict[str, str]]
     """
 
     try:
@@ -413,7 +422,27 @@ def read_posted(path: Path) -> dict[str, str]:
     if not isinstance(loaded, dict):
         return {}
 
-    return {str(k): str(v) for k, v in loaded.items() if isinstance(v, str)}
+    return {
+        str(workspace): {str(k): v for k, v in keys.items() if isinstance(v, str)}
+        for workspace, keys in loaded.items()
+        if isinstance(keys, dict)
+    }
+
+
+def read_posted(path: Path, workspace: str) -> dict[str, str]:
+    """
+    What one workspace has posted, and on which day.
+
+    Per workspace, because the portfolios are. A key such as
+    ``move:portfolio:<date>`` names no workspace, so one shared table would let
+    a move posted for one portfolio hold a different move in another.
+    :param path: The state file
+    :param workspace: The workspace being reported on
+    :return: Alert key to the ISO day it was last posted
+    :rtype: dict[str, str]
+    """
+
+    return _read_state(path=path).get(workspace, {})
 
 
 def due(
@@ -448,9 +477,9 @@ def due(
 
 def remember(
     path: Path,
+    workspace: str,
     alerts: Iterable[Alert],
     sent: Iterable[Alert],
-    posted: dict[str, str],
     today: dt.date,
 ) -> None:
     """
@@ -458,16 +487,23 @@ def remember(
 
     Forgetting is half the rule. A key kept after its condition cleared would
     hold the condition's return for the rest of the window, and a return is
-    exactly the news worth posting.
+    exactly the news worth posting. Only this workspace's keys are rewritten;
+    a quiet run in one portfolio must not clear what another is holding.
+
+    The file is read again here rather than handed in, so the other
+    workspaces' entries are whatever is on disk now.
     :param path: The state file
+    :param workspace: The workspace being reported on
     :param alerts: Everything true today
-    :param sent: The ones posted today
-    :param posted: The state as it was read
+    :param sent: The ones that actually reached a person today. A post that
+        failed is not one of them, so it stays due and is tried again.
     :param today: The day being reported on
     """
 
+    state: dict[str, dict[str, str]] = _read_state(path=path)
+    posted: dict[str, str] = state.get(workspace, {})
     stamped: set[str] = {alert.key for alert in sent}
-    state: dict[str, str] = {
+    state[workspace] = {
         alert.key: today.isoformat() if alert.key in stamped else posted[alert.key]
         for alert in alerts
         if alert.key in stamped or alert.key in posted

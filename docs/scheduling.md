@@ -434,7 +434,7 @@ jumping.
 
 **A standing alert is posted once, then held.** An alarm that fires more often than it
 has news is the one that gets muted, which is the failure this file opens with. So each
-alert has a key, what was posted is recorded in `~/.stonksmith/alerts.json` (owner-only;
+alert has a key, what was posted is recorded per workspace in `~/.stonksmith/alerts.json` (owner-only;
 the keys name accounts), and a key still true on a later night stays quiet for
 `[ALERTS] repeat_days`, seven by default. A condition that clears is forgotten, so its
 return is news and posts again. The printed report lists everything that is true and

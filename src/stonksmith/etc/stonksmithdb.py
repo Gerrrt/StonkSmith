@@ -537,7 +537,8 @@ class StonkSmithDBMenu(cmd.Cmd):
         Reads the databases and nothing else, like `stale` and `brief`, then
         applies the four rules in etc/alerts.py. What is posted is recorded so a
         standing condition is posted once a window rather than every night --
-        which is why this writes a state file and is not in READ_ONLY_COMMANDS.
+        which is why it writes a state file and is in STATE_ONLY_COMMANDS rather
+        than READ_ONLY_COMMANDS.
 
         ``peek`` prints what would be posted and posts and records nothing.
         ``test`` posts one fixed notification and reads no database, which is
@@ -584,7 +585,9 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         today: dt.date = dt.datetime.now(tz=dt.UTC).date()
         found: list[rules.Alert] = self._raised(settings=settings, today=today)
-        posted: dict[str, str] = rules.read_posted(path=alerts_path)
+        posted: dict[str, str] = rules.read_posted(
+            path=alerts_path, workspace=self.workspace
+        )
         fresh: list[rules.Alert] = rules.due(
             alerts=found, posted=posted, today=today, repeat_days=settings.repeat_days
         )
@@ -601,11 +604,19 @@ class StonkSmithDBMenu(cmd.Cmd):
             print("[*] Nothing posted or recorded: this was a peek.")
             return
 
-        if fresh:
-            self._post(binary=binary, text=rules.body(alerts=fresh))
+        # Stamped only once delivered. A post macOS refused is not one anybody
+        # saw, and recording it would hold it for repeat_days -- silence bought
+        # with a failure.
+        delivered: bool = bool(fresh) and self._post(
+            binary=binary, text=rules.body(alerts=fresh)
+        )
 
         rules.remember(
-            path=alerts_path, alerts=found, sent=fresh, posted=posted, today=today
+            path=alerts_path,
+            workspace=self.workspace,
+            alerts=found,
+            sent=fresh if delivered else [],
+            today=today,
         )
 
     def _raised(self, settings: AlertSettings, today: dt.date) -> list[Alert]:
@@ -635,7 +646,12 @@ class StonkSmithDBMenu(cmd.Cmd):
         if portfolio.unreadable:
             self.failed = True
 
-        targets, _ = get_allocation_targets()
+        targets, refused = get_allocation_targets()
+
+        for line in refused:
+            # Said rather than dropped: a refused target is a class the drift
+            # rule silently stops watching, the quietest way for it to fail.
+            print(f"[-] [ALLOCATION] targets line not used: {line}.")
 
         return evaluate(
             portfolio=portfolio,
@@ -644,28 +660,33 @@ class StonkSmithDBMenu(cmd.Cmd):
             allocation=(get_asset_classes(), targets, get_drift_band()),
         )
 
-    def _post(self, binary: str | None, text: str) -> None:
+    def _post(self, binary: str | None, text: str) -> bool:
         """
         Post a notification where there is a channel, and say what happened.
+
+        With no channel the printed line is the delivery: it is what the run
+        log and a cron mail carry, and it went out.
         :param binary: The osascript path, or None to only print
         :param text: The body
-        :return: None
+        :return: True when it was delivered, by banner or by print
+        :rtype: bool
         """
 
         from stonksmith.etc.alerts import post
 
         if binary is None:
             print(f"[*] Not posted (no notification channel): {text}")
-            return
+            return True
 
         problem: str | None = post(binary=binary, text=text)
 
         if problem:
             print(f"[-] Could not post a notification: {problem}")
             self.failed = True
-            return
+            return False
 
         print(f"[+] Posted: {text}")
+        return True
 
     def _prune_reports(self, keep: int) -> None:
         """
@@ -1363,6 +1384,13 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: these commands change no file at all.
 READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement"})
 
+#: Commands that start the way the read-only ones do -- no setup, no config
+#: write -- and keep a state file of their own. `alerts` records what it has
+#: posted so it does not post it again, and that file is the only thing it may
+#: write: `alerts peek` and `alerts test` write nothing at all. Kept apart from
+#: READ_ONLY_COMMANDS so that set goes on meaning "changes no file".
+STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts"})
+
 
 def initialize_db(logger: StonkSmithAdapter) -> None:
     """
@@ -1416,7 +1444,9 @@ def main() -> None:
     # command went, and a scheduled step that cannot fail is one that stops
     # working silently. This form reports.
     command: str = " ".join(argv[1:]).strip()
-    read_only: bool = bool(command) and command.split()[0] in READ_ONLY_COMMANDS
+    read_only: bool = bool(command) and command.split()[0] in (
+        READ_ONLY_COMMANDS | STATE_ONLY_COMMANDS
+    )
 
     if read_only:
         # Nothing to set up for a command that only reads: a home without a
