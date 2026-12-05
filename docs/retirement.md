@@ -3,7 +3,7 @@
 `stonksmithdb retirement` answers one question: on the day you plan to retire,
 what will the pension pay, what will the portfolio hold, and what do the two come
 to together? It reads config, the cached DFAS pay tables and the workspace
-databases. No login, no network, and it writes nothing.
+databases. No login, no network, and it changes no balance or database.
 
 ```text
 [*] BRS: 2% x 20.00 years x High-3 $9,096.89/mo
@@ -36,7 +36,8 @@ Every figure above is synthetic.
 
 Each key is described in the shipped `stonksmith.conf`. `plan` is `brs` (the
 default) or `high3`. `raise_percent`, `return_percent` and `monthly_contribution`
-default to 3, 6 and 0.
+default to 3, 6 and 0. `raise_percent` cannot be negative: the model takes the
+last 36 months as the highest, which only holds while pay does not fall.
 
 ## The pension
 
@@ -57,7 +58,10 @@ price the whole pension at the final grade, you overstate it by the difference
 on every earlier month, and that error lasts for life.
 
 Future pay is the cached table's rate grown by `raise_percent` for each year
-after the table took effect. DFAS publishes only the current year, so this is an
+after that table took effect. Each grade family keeps its own table year, so a
+newer warrant officer page is not given raises it already contains. A cached page
+that parses to no rates, whose columns do not line up, or that states no
+effective date is refused, with the command that caches a fresh one. DFAS publishes only the current year, so this is an
 assumption, and the output says so. A month the table has no rate for is left
 out of the average and named. It is never averaged in as zero.
 
@@ -76,8 +80,14 @@ two exceptions:
 
 The total grows at `return_percent` a year, compounded monthly. Each month adds
 `[TSP] member_contribution` plus `agency_contribution` as a percentage of
-projected basic pay, plus `monthly_contribution`. A database that will not open
-fails the command, because the total would be short by its balance.
+projected basic pay for the month being worked, plus `monthly_contribution`. A
+contribution percentage that does not parse fails the command rather than
+counting as zero, and months with no published rate are named.
+
+The command fails rather than guess when the total would be wrong: a database
+that will not open, an account with no balance recorded, or an account in a
+currency other than dollars. List an account you mean to leave out in
+`exclude_accounts`. A `retire_on` that is not in the future also fails.
 
 ## What it is not
 

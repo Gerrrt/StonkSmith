@@ -1257,7 +1257,7 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
             plan=plan,
             retire_on=retire_on,
             promotions=tuple(promotions),
-            raise_percent=number("raise_percent", 3.0, -10.0, 25.0),
+            raise_percent=number("raise_percent", 3.0, 0.0, 25.0),
             return_percent=number("return_percent", 6.0, -50.0, 50.0),
             monthly_contribution=number("monthly_contribution", 0.0, 0.0, 1e7),
             exclude_accounts=tuple(

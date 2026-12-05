@@ -11,7 +11,11 @@ failures this pins are all of that kind:
 * a growth rate that did not parse, silently reset to the default;
 * a missing pay table, or no configured date, producing a pension of nothing
   rather than an instruction;
-* a database that would not open, leaving the total short by its balance.
+* a database that would not open, an account with no balance, or a balance
+  in another currency, each leaving the total wrong by its amount;
+* a cached pay page that is an error page, is misaligned or has no year;
+* a retirement date already past, or a TSP percentage that does not parse;
+* a contribution priced a month late, or grown from the wrong table year.
 
 Each must either be said in the output or fail the command. Nothing here
 touches the network or the real config file.
@@ -24,8 +28,17 @@ import unittest
 from pathlib import Path
 
 from config_isolation import UserConfigMixin
+from stonksmith.etc.config import RetirementSettings
 from stonksmith.etc.portfolio import AccountRow, Portfolio
-from stonksmith.etc.retirement_report import Report, build
+from stonksmith.etc.retirement_report import (
+    Career,
+    Contributions,
+    PayTable,
+    Report,
+    build,
+    pricer,
+)
+from stonksmith.helpers.retirement import Promotion, grown
 
 HERE = Path(__file__).resolve().parent
 TODAY = dt.date(2026, 12, 4)
@@ -187,6 +200,161 @@ class BadPromotionGrade(_Cached):
 
         self.assertTrue(report.failed)
         self.assertIn("'Chief' is not a pay grade", self.text(report))
+
+
+class PastRetirement(_Cached):
+    config_body = CAREER.replace("2030-06-01", "2026-01-01")
+
+    def test_a_date_already_past_is_refused(self) -> None:
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn("is not in the future", self.text(report))
+        self.assertNotIn("Pension from", self.text(report))
+
+
+class AccountsThatCannotBeSummed(_Cached):
+    config_body = CAREER
+
+    def test_a_missing_balance_and_a_foreign_currency_both_fail(self) -> None:
+        portfolio = Portfolio(
+            accounts=(
+                *PORTFOLIO.accounts,
+                AccountRow(
+                    broker="x", source="Broker", account="Blank", account_key="d"
+                ),
+                AccountRow(
+                    broker="y",
+                    source="Euro",
+                    account="Depot",
+                    account_key="e",
+                    value=100.0,
+                    currency="EUR",
+                ),
+            )
+        )
+
+        report = self.run_report(portfolio=portfolio)
+        text = self.text(report)
+
+        self.assertTrue(report.failed)
+        self.assertIn("Broker / Blank has no balance recorded", text)
+        self.assertIn("Euro / Depot is in EUR", text)
+        self.assertIn("$1,500.00 today", text)
+
+
+class BrokenCachedPage(_Cached):
+    config_body = CAREER
+
+    def write_page(self, html: str) -> None:
+        for page in self.root.iterdir():
+            page.unlink()
+        (self.root / "dfas-basic-pay-WO-2026.html").write_text(html, encoding="utf-8")
+
+    def test_an_error_page_is_refused_rather_than_priced_at_zero(self) -> None:
+        self.write_page("<html><body>Service unavailable</body></html>")
+
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn("parsed to no rates", self.text(report))
+        self.assertNotIn("Pension from", self.text(report))
+
+    def test_a_page_with_no_effective_date_is_refused(self) -> None:
+        html = (HERE / "dfas_basic_pay_wo.html").read_text(encoding="utf-8")
+        self.write_page(html.replace("Effective January 1, 2026", ""))
+
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn("states no effective date", self.text(report))
+
+
+class PromotionAfterRetirement(_Cached):
+    config_body = CAREER + "    O1 | 2031-01-01\n"
+
+    def test_a_grade_never_held_needs_no_table(self) -> None:
+        report = self.run_report()
+
+        self.assertFalse(report.failed, self.text(report))
+
+
+class TspTypo(_Cached):
+    config_body = CAREER.replace(
+        "member_contribution = 5", "member_contribution = lots"
+    )
+
+    def test_an_unreadable_percentage_fails_rather_than_counting_as_zero(self) -> None:
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn(
+            "member_contribution 'lots' is not a percentage", self.text(report)
+        )
+
+
+class NegativeRaise(_Cached):
+    config_body = CAREER + "raise_percent = -5\n"
+
+    def test_a_falling_pay_assumption_is_refused(self) -> None:
+        self.assertIn(
+            "raise_percent -5 is outside 0 to 25", self.text(self.run_report())
+        )
+
+
+class Pricing(unittest.TestCase):
+    """The arithmetic between the cache and the pure helpers."""
+
+    career = Career(
+        grade="W-2",
+        basd=dt.date(2008, 6, 1),
+        retire_on=dt.date(2030, 6, 1),
+        promotions=[Promotion(grade="W-3", effective=dt.date(2027, 1, 1))],
+    )
+
+    def test_each_family_grows_from_its_own_table_year(self) -> None:
+        older = PayTable(rates={"W-2": {"Over 18": 1000.0}}, year=2025)
+        newer = PayTable(rates={"O-1": {"Over 18": 1000.0}}, year=2026)
+        pay_for, base = pricer(
+            career=self.career, tables={"WO": older, "CO": newer}, raise_percent=10.0
+        )
+        day = dt.date(2027, 1, 1)
+
+        self.assertEqual(base, 2025)
+        # Grown from the base year, each lands on its own year's rate plus
+        # only the raises after it: 1000 x 1.1^2 for the 2025 page and
+        # 1000 x 1.1 for the 2026 one, not 1000 x 1.1^2 for both.
+        for grade, expected in (("W-2", 1210.0), ("O-1", 1100.0)):
+            rate = pay_for(grade, day)
+            assert rate is not None
+            self.assertAlmostEqual(
+                grown(pay=rate, table_year=base, day=day, raise_percent=10.0),
+                expected,
+            )
+
+    def test_a_contribution_is_priced_in_the_month_it_is_earned(self) -> None:
+        def pay_for(grade: str, day: dt.date) -> float | None:
+            return {"W-2": 1000.0, "W-3": 2000.0}[grade]
+
+        paid = Contributions(
+            career=self.career,
+            settings=RetirementSettings(
+                plan="brs",
+                retire_on="2030-06-01",
+                promotions=(),
+                raise_percent=0.0,
+                return_percent=0.0,
+                monthly_contribution=0.0,
+            ),
+            pay_for=pay_for,
+            table_year=2026,
+            today=dt.date(2026, 12, 4),
+            percent=10.0,
+        )
+
+        # Month 0 is December, still a W-2; the promotion lands in month 1.
+        self.assertAlmostEqual(paid(0), 100.0)
+        self.assertAlmostEqual(paid(1), 200.0)
 
 
 if __name__ == "__main__":

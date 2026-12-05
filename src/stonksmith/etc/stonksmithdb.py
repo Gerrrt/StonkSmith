@@ -347,8 +347,9 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         Config-driven: [RETIREMENT] says when and what grades, [TSP] says the
         grade and service date today, and the pay tables are the DFAS pages the
-        TSP broker already caches. No network, no login -- the same reading-only
-        promise as `stale` and `brief`.
+        TSP broker already caches. No network, no login, and nothing written to
+        a database; like every command, the shell's own startup may still
+        backfill missing keys into the config file.
 
         A projection, not a statement: every assumption it leans on is printed
         beside the number it produced.

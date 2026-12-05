@@ -20,12 +20,14 @@ to argue with.
 """
 
 import datetime as dt
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from stonksmith.etc.config import (
     RetirementSettings,
+    get_config,
     get_retirement,
     get_tsp_basd,
     get_tsp_contributions,
@@ -34,6 +36,7 @@ from stonksmith.etc.config import (
 from stonksmith.etc.paths import stonksmith_path
 from stonksmith.etc.portfolio import Portfolio, account_label
 from stonksmith.helpers.dfas import (
+    alignment_faults,
     basic_pay_table,
     effective_date,
     monthly_basic_pay,
@@ -153,38 +156,156 @@ def read_career(settings: RetirementSettings, report: Report) -> Career | None:
     )
 
 
+@dataclass(frozen=True)
+class PayTable:
+    """One grade family's parsed page and the year its rates took effect."""
+
+    rates: dict[str, dict[str, float]]
+    year: int
+
+
+def read_table(key: str, report: Report, root: Path) -> PayTable | None:
+    """
+    One cached page, refused unless it is a pay table that lines up.
+
+    The TSP broker caches what it fetched before checking it, so the cache can
+    hold an error page or one whose columns shifted. The first would price a
+    pension at nothing; the second at a real rate for the wrong years of
+    service, which is the more dangerous of the two because it looks right.
+    :param key: A helpers.dfas.TABLE_PATHS key, such as "WO"
+    :param report: Where problems go
+    :param root: Where the cache lives
+    :return: The table, or None when it cannot be used
+    :rtype: PayTable | None
+    """
+
+    cached: Path | None = newest_cached_table(key=key, root=root)
+
+    if cached is None:
+        report.fail(
+            f"No cached DFAS {key} pay table. Run `stonksmith tsp -M tsp` once "
+            "with [TSP] rank and basd set, which caches it."
+        )
+        return None
+
+    html: str = cached.read_text(encoding="utf-8")
+    rates: dict[str, dict[str, float]] = basic_pay_table(html=html)
+    faults: list[str] = alignment_faults(html=html)
+    took_effect: dt.date | None = effective_date(html=html)
+
+    if not rates or faults or took_effect is None:
+        why: str = (
+            "parsed to no rates"
+            if not rates
+            else f"does not line up ({'; '.join(faults)})"
+            if faults
+            else "states no effective date, so its raises cannot be counted"
+        )
+        report.fail(
+            f"{cached.name} {why}. Delete it and run `stonksmith tsp -M tsp` "
+            "to cache a fresh copy."
+        )
+        return None
+
+    return PayTable(rates=rates, year=took_effect.year)
+
+
 def load_tables(
     career: Career, report: Report, root: Path = stonksmith_path
-) -> tuple[dict[str, dict[str, dict[str, float]]], int] | None:
+) -> dict[str, PayTable] | None:
     """
-    The pay page for every grade family the career passes through.
+    The pay page for every grade family held before retirement.
+
+    A promotion effective on or after the retirement date is never priced, so
+    it does not make a family's table required.
     :param career: The checked career
     :param report: Where problems go
     :param root: Where the cache lives, for tests
-    :return: (tables keyed by family, the year they took effect), or None
-    :rtype: tuple[dict[str, dict[str, dict[str, float]]], int] | None
+    :return: Tables keyed by family, or None when any is missing or unusable
+    :rtype: dict[str, PayTable] | None
     """
 
-    grades: set[str] = {career.grade, *(step.grade for step in career.promotions)}
-    tables: dict[str, dict[str, dict[str, float]]] = {}
-    years: set[int] = set()
+    grades: set[str] = {career.grade} | {
+        step.grade for step in career.promotions if step.effective < career.retire_on
+    }
+    tables: dict[str, PayTable] = {}
 
     for key in sorted({table_for(rank=grade) or "" for grade in grades}):
-        cached: Path | None = newest_cached_table(key=key, root=root)
+        table: PayTable | None = read_table(key=key, report=report, root=root)
 
-        if cached is None:
-            report.fail(
-                f"No cached DFAS {key} pay table. Run `stonksmith tsp -M tsp` "
-                "once with [TSP] rank and basd set, which caches it."
-            )
+        if table is None:
             return None
 
-        html: str = cached.read_text(encoding="utf-8")
-        tables[key] = basic_pay_table(html=html)
-        took_effect: dt.date | None = effective_date(html=html)
-        years.add(took_effect.year if took_effect else dt.date.today().year)
+        tables[key] = table
 
-    return tables, min(years)
+    return tables
+
+
+def pricer(
+    career: Career, tables: dict[str, PayTable], raise_percent: float
+) -> tuple[Callable[[str, dt.date], float | None], int]:
+    """
+    A pay lookup that every family can be grown from one base year with.
+
+    Families can be cached in different years. Growing all of them from the
+    oldest would give a newer table raises it already contains, so each rate
+    is discounted back to the base year first; growing it forward again then
+    lands on exactly its own table year's rate times its own raises.
+    :param career: The checked career
+    :param tables: The loaded tables
+    :param raise_percent: The assumed annual raise
+    :return: (grade and day to a base-year rate, the base year)
+    :rtype: tuple[Callable[[str, dt.date], float | None], int]
+    """
+
+    base: int = min(table.year for table in tables.values())
+
+    def pay_for(grade: str, day: dt.date) -> float | None:
+        table: PayTable | None = tables.get(table_for(rank=grade) or "")
+
+        if table is None:
+            return None
+
+        rate: float | None = monthly_basic_pay(
+            table=table.rates, grade=grade, basd=career.basd, day=day
+        )
+        growth: float = (1 + raise_percent / 100) ** (table.year - base)
+        return rate / growth if rate is not None else None
+
+    return pay_for, base
+
+
+def tsp_percent(report: Report) -> float | None:
+    """
+    Member plus agency contribution, in percent of basic pay.
+
+    get_tsp_contributions() answers None for unset and for unreadable alike,
+    so the raw text decides which: unset is a real zero, unreadable is a typo
+    that must not read as "contributed nothing".
+    :param report: Where problems go
+    :return: The combined percentage, or None when either is unusable
+    :rtype: float | None
+    """
+
+    total: float = 0.0
+
+    for option, value in zip(
+        ("member_contribution", "agency_contribution"),
+        get_tsp_contributions(),
+        strict=True,
+    ):
+        written: str = get_config().get(section="TSP", option=option, fallback="")
+
+        if not written.strip():
+            continue
+
+        if value is None or not (math.isfinite(value) and 0 <= value <= 100):
+            report.fail(f"[TSP] {option} {written.strip()!r} is not a percentage.")
+            return None
+
+        total += value
+
+    return total
 
 
 def retirement_portfolio(
@@ -195,7 +316,8 @@ def retirement_portfolio(
 
     An account with a beneficiary is someone else's money in every sense that
     matters here -- a 529 pays for a child's school, not a retirement -- so it
-    is left out without having to be listed, and said.
+    is left out without having to be listed, and said. Anything the total
+    cannot honestly include fails the run instead of counting as zero.
     :param portfolio: The workspace as read
     :param excluded: Labels [RETIREMENT] exclude_accounts names
     :param report: Where the exclusions are reported
@@ -206,9 +328,6 @@ def retirement_portfolio(
     total: float = 0.0
 
     for name, reason in portfolio.unreadable:
-        # A database that will not open is money the total cannot see, and a
-        # projection built on a short total is short by the same amount
-        # compounded for years.
         report.fail(f"{name} could not be read ({reason}); the total is short.")
 
     for row in portfolio.accounts:
@@ -216,63 +335,75 @@ def retirement_portfolio(
 
         if row.beneficiary or label in excluded:
             report.say(mark="*", text=f"Left out of the portfolio: {label}")
-            continue
 
-        total += row.value or 0.0
+        elif row.value is None:
+            report.fail(f"{label} has no balance recorded; the total is short.")
 
-    for name in sorted(
-        set(excluded) - {account_label(row=r) for r in portfolio.accounts}
-    ):
+        elif row.currency != "USD":
+            report.fail(
+                f"{label} is in {row.currency}, which cannot be added to dollars "
+                "without a rate. List it in [RETIREMENT] exclude_accounts."
+            )
+
+        else:
+            total += row.value
+
+    labels: set[str] = {account_label(row=row) for row in portfolio.accounts}
+
+    for name in sorted(set(excluded) - labels):
         report.say(mark="!", text=f"exclude_accounts names {name!r}, which is not here")
 
     return total
 
 
-def contribution_for(
-    career: Career,
-    settings: RetirementSettings,
-    pay_for: Callable[[str, dt.date], float | None],
-    table_year: int,
-    today: dt.date,
-) -> Callable[[int], float]:
-    """
-    Dollars paid in during month n from today: TSP percentages of projected
-    basic pay, where [TSP] states them, plus any flat monthly amount.
-    :param career: The checked career
-    :param settings: What [RETIREMENT] said
-    :param pay_for: (grade, day) to the current table's rate
-    :param table_year: The year that table took effect
-    :param today: The start of the projection
-    :return: Month index to dollars
-    :rtype: Callable[[int], float]
-    """
+@dataclass
+class Contributions:
+    """Dollars paid in each month from today, and the months pay had no rate."""
 
-    member, agency = get_tsp_contributions()
-    percent: float = (member or 0.0) + (agency or 0.0)
+    career: Career
+    settings: RetirementSettings
+    pay_for: Callable[[str, dt.date], float | None]
+    table_year: int
+    today: dt.date
+    percent: float
+    unpriced: list[dt.date] = field(default_factory=list)
 
-    def paid(month: int) -> float:
-        # Pay for a month lands at its end, so month 0's is priced on the
-        # first of next month -- the same instant project_balance adds it.
-        day: dt.date = add_months(day=today.replace(day=1), months=month + 1)
-        grade: str = grade_on(
-            current=career.grade, promotions=career.promotions, day=day
-        )
-        rate: float | None = pay_for(grade, day)
-        tsp: float = (
-            grown(
-                pay=rate,
-                table_year=table_year,
-                day=day,
-                raise_percent=settings.raise_percent,
+    def __call__(self, month: int) -> float:
+        """
+        Contribution for the month that many months from today's.
+
+        Priced at the grade and band of the month being worked and added at
+        its end, which is when project_balance adds it.
+        :param month: 0 for the current month
+        :return: Dollars
+        :rtype: float
+        """
+
+        day: dt.date = add_months(day=self.today.replace(day=1), months=month)
+        tsp: float = 0.0
+
+        if self.percent:
+            grade: str = grade_on(
+                current=self.career.grade, promotions=self.career.promotions, day=day
             )
-            * percent
-            / 100
-            if rate
-            else 0.0
-        )
-        return tsp + settings.monthly_contribution
+            rate: float | None = self.pay_for(grade, day)
 
-    return paid
+            if rate is None:
+                self.unpriced.append(day)
+
+            else:
+                tsp = (
+                    grown(
+                        pay=rate,
+                        table_year=self.table_year,
+                        day=day,
+                        raise_percent=self.settings.raise_percent,
+                    )
+                    * self.percent
+                    / 100
+                )
+
+        return tsp + self.settings.monthly_contribution
 
 
 def describe_pension(pension: Pension, report: Report) -> None:
@@ -314,6 +445,69 @@ def describe_pension(pension: Pension, report: Report) -> None:
     )
 
 
+def describe_unpriced(months: list[dt.date], report: Report) -> None:
+    """
+    Name the months whose TSP contribution could not be priced.
+
+    The pension's own unpriced months are only the last 36; a gap earlier in
+    the career would otherwise shrink the projected savings without a word.
+    :param months: The months, in order
+    :param report: Where the line goes
+    """
+
+    if months:
+        report.say(
+            mark="!",
+            text=(
+                f"No published rate for {len(months)} month(s) from "
+                f"{months[0]:%Y-%m} to {months[-1]:%Y-%m}; their TSP "
+                "contributions are left out of the portfolio."
+            ),
+        )
+
+
+def setup(
+    report: Report, today: dt.date, root: Path
+) -> tuple[RetirementSettings, Career, dict[str, PayTable], float] | None:
+    """
+    Everything the projection needs before any arithmetic, or None.
+    :param report: Where problems go
+    :param today: The date the projection starts from
+    :param root: Where the pay-table cache lives
+    :return: (settings, career, tables, TSP percent), or None
+    :rtype: tuple[RetirementSettings, Career, dict[str, PayTable], float] | None
+    """
+
+    settings, problems = get_retirement()
+
+    for problem in problems:
+        report.say(mark="!", text=f"[RETIREMENT] {problem}")
+
+    if settings is None:
+        report.fail(f"No retirement date configured. {SETUP_HINT}")
+        return None
+
+    career: Career | None = read_career(settings=settings, report=report)
+
+    if career is None:
+        return None
+
+    if career.retire_on <= today:
+        report.fail(
+            f"retire_on {career.retire_on} is not in the future; this projects "
+            "forward from today and cannot rebuild a past portfolio."
+        )
+        return None
+
+    tables = load_tables(career=career, report=report, root=root)
+    percent: float | None = tsp_percent(report=report)
+
+    if tables is None or percent is None:
+        return None
+
+    return settings, career, tables, percent
+
+
 def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) -> Report:
     """
     The whole report.
@@ -325,26 +519,15 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     """
 
     report = Report()
-    settings, problems = get_retirement()
+    ready = setup(report=report, today=today, root=root)
 
-    for problem in problems:
-        report.say(mark="!", text=f"[RETIREMENT] {problem}")
-
-    if settings is None:
-        report.fail(f"No retirement date configured. {SETUP_HINT}")
+    if ready is None:
         return report
 
-    career: Career | None = read_career(settings=settings, report=report)
-    loaded = load_tables(career=career, report=report, root=root) if career else None
-
-    if career is None or loaded is None:
-        return report
-
-    tables, table_year = loaded
-
-    def pay_for(grade: str, day: dt.date) -> float | None:
-        table = tables.get(table_for(rank=grade) or "", {})
-        return monthly_basic_pay(table=table, grade=grade, basd=career.basd, day=day)
+    settings, career, tables, percent = ready
+    pay_for, table_year = pricer(
+        career=career, tables=tables, raise_percent=settings.raise_percent
+    )
 
     pension: Pension = project_pension(
         plan=settings.plan,
@@ -361,19 +544,21 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     start: float = retirement_portfolio(
         portfolio=portfolio, excluded=settings.exclude_accounts, report=report
     )
-    months: int = completed_months(start=today, end=career.retire_on)
+    paid = Contributions(
+        career=career,
+        settings=settings,
+        pay_for=pay_for,
+        table_year=table_year,
+        today=today,
+        percent=percent,
+    )
     balance: float = project_balance(
         start=start,
-        months=months,
+        months=completed_months(start=today, end=career.retire_on),
         annual_return=settings.return_percent,
-        monthly_contribution=contribution_for(
-            career=career,
-            settings=settings,
-            pay_for=pay_for,
-            table_year=table_year,
-            today=today,
-        ),
+        monthly_contribution=paid,
     )
+    describe_unpriced(months=paid.unpriced, report=report)
     drawn: float = balance * WITHDRAWAL_PERCENT / 100
 
     report.say(
@@ -396,8 +581,8 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     report.say(
         mark="*",
         text=(
-            f"Assumes {settings.raise_percent:g}%/yr pay raises from the "
-            f"{table_year} table; nominal dollars, before tax."
+            f"Assumes {settings.raise_percent:g}%/yr pay raises from each "
+            "cached table's year; nominal dollars, before tax."
         ),
     )
 
