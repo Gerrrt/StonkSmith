@@ -605,7 +605,7 @@ class NeverCodeTests(unittest.TestCase):
         script = [argv[i + 1] for i, word in enumerate(argv) if word == "-e"]
 
         self.assertEqual(tuple(script), alerts.NOTIFY_SCRIPT)
-        self.assertEqual(argv[-2:], [hostile, alerts.TITLE])
+        self.assertEqual(argv[-2:], [alerts.TITLE, hostile])
         self.assertFalse(any(hostile in line for line in script))
         self.assertNotIn("shell", run.call_args.kwargs)
 

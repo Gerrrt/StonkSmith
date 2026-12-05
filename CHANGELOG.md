@@ -101,6 +101,26 @@ the two disagree.
   existing agent from the current plist to pick this up.
 - **CI audits every locked dependency with `pip-audit`, and Ruff's bandit
   rules are on for `src/`.**
+- **A security assessment, written up as a pentest report:**
+  [`docs/pentest-report.md`](docs/pentest-report.md), with the seeded parser
+  fuzzer behind it in `scripts/fuzz_parsers.py`. Six findings, each fixed
+  with a test that fails without its fix:
+  - A notification body that began `-e` was read by `osascript` as another
+    line of script. The fixed title now goes first, so the body is always an
+    operand.
+  - `export` wrote the whole history at the umask, usually `0644`, outside
+    `~/.stonksmith`. It is now created `0600`. Text cells that open with `=`,
+    `+`, `-` or `@` get a leading apostrophe, so a broker-supplied description
+    cannot become a spreadsheet formula.
+  - The chart feed parser raised exceptions its callers do not catch, and
+    accepted NaN, infinity, zero and strings as prices. Both now raise
+    `QuotesUnavailable`.
+  - Scraped figures that overflowed read as infinity, `"1e400"` read as 1400,
+    and an impossible TSP statement date crashed the module. All three now
+    read as nothing.
+  - Brokers and modules under `~/.stonksmith` are no longer executed if
+    another user could have written them: group- or world-writable, or not
+    yours. The skip names the reason; `chmod go-w` fixes it.
 
 ## [1.0.0] - 2026-08-20
 

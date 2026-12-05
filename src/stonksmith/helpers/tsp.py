@@ -30,6 +30,7 @@ statement carries a member's name, address and balances.
 import csv
 import datetime as dt
 import io
+import math
 import re
 
 #: Every fund the price file publishes, in the order its header lists them.
@@ -123,10 +124,14 @@ def to_number(text: str) -> float | None:
     cleaned = cleaned.replace("--", "-")
 
     try:
-        return float(cleaned)
+        value: float = float(cleaned)
 
     except ValueError:
         return None
+
+    # float() saturates a long run of digits to inf instead of raising, and
+    # inf is not a unit count or a balance.
+    return value if math.isfinite(value) else None
 
 
 def fund_prices(text: str) -> dict[dt.date, dict[str, float]]:
@@ -213,9 +218,17 @@ def statement_period(text: str) -> tuple[dt.date, dt.date] | None:
     if found is None:
         return None
 
-    start, end = (
-        dt.datetime.strptime(part, "%m-%d-%Y").date() for part in found.groups()
-    )
+    # A period that matches the pattern and is not a calendar date -- 00-01 or
+    # 02-30 -- is no period. It used to raise out of here, and the caller reads
+    # the period first, so one malformed statement ended the module.
+    try:
+        start, end = (
+            dt.datetime.strptime(part, "%m-%d-%Y").date() for part in found.groups()
+        )
+
+    except ValueError:
+        return None
+
     return start, end
 
 

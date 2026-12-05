@@ -26,6 +26,7 @@ quietly disagree for one that does not.
 import dataclasses
 import datetime as dt
 import json
+import math
 from typing import Any
 
 from stonksmith.etc.records import Holding
@@ -50,18 +51,33 @@ class QuotesUnavailable(Exception):
     """The payload carried no usable prices, and says why."""
 
 
-def daily_closes(payload: str) -> dict[dt.date, float]:
-    """
-    Every published close in a chart payload, keyed by the day it belongs to.
+#: Every exception a payload of the wrong shape can raise on the way through.
+#: Caught where the shape is read and turned into QuotesUnavailable, because
+#: that is the one exception every caller catches by name -- anything else is
+#: a traceback that ends the run for every account after this one.
+_MALFORMED: tuple[type[Exception], ...] = (
+    AttributeError,
+    KeyError,
+    IndexError,
+    TypeError,
+    ValueError,
+    OverflowError,
+    OSError,
+)
 
-    Bars with no price are dropped rather than defaulted. The newest one is
-    routinely empty -- a fund's NAV does not exist until after the close -- and
-    a zero in its place would value the whole position at nothing. Dropping it
-    leaves ``close_on()`` to fall back to the last real price and say that it
-    did.
+
+def _series(payload: str) -> Any:
+    """
+    The one series a chart payload carries.
+
+    Shared by daily_closes and dividend_events, which used to read it each in
+    their own way and each assumed that ``chart`` was an object and ``result``
+    a list of objects. A fuzzer found that neither assumption is checked by
+    anything, and that every way they fail escaped as something other than
+    QuotesUnavailable.
     :param payload: The chart response body
-    :return: {date: close}, which is empty when nothing has been published
-    :rtype: dict[dt.date, float]
+    :return: The series mapping
+    :rtype: Any
     :raises QuotesUnavailable: when the payload is not a chart, or reports an
         error, or carries no result
     """
@@ -74,16 +90,95 @@ def daily_closes(payload: str) -> dict[dt.date, float]:
             f"the price feed did not answer with a chart ({e})"
         ) from e
 
+    if not isinstance(chart, dict):
+        raise QuotesUnavailable("the price feed did not answer with a chart")
+
     # The feed reports its own failures in-band, with a 200 around them.
     if chart.get("error"):
         raise QuotesUnavailable(f"the price feed reported: {chart['error']}")
 
     results: Any = chart.get("result") or []
 
-    if not results:
+    if not isinstance(results, list) or not results:
         raise QuotesUnavailable("the price feed returned no series for that symbol")
 
-    series: Any = results[0]
+    if not isinstance(results[0], dict):
+        raise QuotesUnavailable("the price feed returned a series that is not one")
+
+    return results[0]
+
+
+def _zone(series: Any, what: str) -> dt.timezone:
+    """
+    The fixed offset the feed says its bars are dated in.
+
+    Stated by the feed rather than assumed: see the module docstring. Every way
+    it can be wrong -- absent, not a number, too large to be an offset, or a
+    meta that is not a mapping at all -- ends the same way: dates that cannot
+    be trusted. Falling back to UTC would date every bar plausibly and wrongly.
+    :param series: The series mapping
+    :param what: What is being dated, for the message
+    :return: The zone
+    :rtype: dt.timezone
+    :raises QuotesUnavailable: when the offset is unusable
+    """
+
+    try:
+        offset: int = int(series.get(META, {}).get(GMT_OFFSET) or 0)
+        return dt.timezone(dt.timedelta(seconds=offset))
+
+    except _MALFORMED as e:
+        raise QuotesUnavailable(
+            f"the price feed dated its {what} with an unusable offset ({e})"
+        ) from e
+
+
+def _is_number(value: Any) -> bool:
+    """
+    Whether a JSON value is a finite number, and not a bool or a string.
+
+    ``float()`` alone accepts all of ``True``, ``"12.5"``, ``NaN`` and
+    ``Infinity`` -- and Python's json reads the last two as literals -- so a
+    feed that sent any of them priced a position without anything raising.
+    :param value: The value read from the payload
+    :return: True only for an int or float that is finite
+    :rtype: bool
+    """
+
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+
+    # JSON integers are unbounded, and isfinite() converts to float first: an
+    # integer too large for one raises OverflowError instead of answering.
+    try:
+        return math.isfinite(value)
+
+    except OverflowError:
+        return False
+
+
+def daily_closes(payload: str) -> dict[dt.date, float]:
+    """
+    Every published close in a chart payload, keyed by the day it belongs to.
+
+    Bars with no price are dropped rather than defaulted. The newest one is
+    routinely empty -- a fund's NAV does not exist until after the close -- and
+    a zero in its place would value the whole position at nothing. Dropping it
+    leaves ``close_on()`` to fall back to the last real price and say that it
+    did.
+
+    A close that is present and is not a positive finite number is refused
+    outright rather than dropped. Null is the feed saying "not yet"; NaN, zero
+    or a string is the feed being wrong, and falling back to yesterday's price
+    over it would hide that.
+    :param payload: The chart response body
+    :return: {date: close}, which is empty when nothing has been published
+    :rtype: dict[dt.date, float]
+    :raises QuotesUnavailable: when the payload is not a chart, or reports an
+        error, or carries no result, or carries a close that is not a price
+    """
+
+    series: Any = _series(payload=payload)
     stamps: Any = series.get(TIMESTAMP)
 
     # Not "or []": a series with no timestamps produces no rows, which would
@@ -96,8 +191,11 @@ def daily_closes(payload: str) -> dict[dt.date, float]:
     try:
         closes: list[float | None] = series[INDICATORS][QUOTE][0][CLOSE]
 
-    except KeyError, IndexError, TypeError:
+    except _MALFORMED:
         raise QuotesUnavailable("the price series carried no closes") from None
+
+    if not isinstance(stamps, list) or not isinstance(closes, list):
+        raise QuotesUnavailable("the price series is not a list of bars")
 
     # A short array pairs some other day's price with this day's date, which is
     # wrong in the way that looks right.
@@ -107,27 +205,27 @@ def daily_closes(payload: str) -> dict[dt.date, float]:
             f"and {len(closes)} closes"
         )
 
-    # Stated by the feed rather than assumed: see the module docstring. Reading
-    # it is inside the guard because every way it can be wrong -- absent, not a
-    # number, not a zone, or a meta that is not a mapping at all -- ends the
-    # same way: dates that cannot be trusted. Falling back to UTC would date
-    # every bar plausibly and wrongly.
-    try:
-        offset: int = int(series.get(META, {}).get(GMT_OFFSET) or 0)
-        zone = dt.timezone(dt.timedelta(seconds=offset))
-
-    except (TypeError, ValueError, AttributeError) as e:
-        raise QuotesUnavailable(
-            f"the price feed dated its bars with an unusable offset ({e})"
-        ) from e
-
+    zone: dt.timezone = _zone(series=series, what="bars")
     prices: dict[dt.date, float] = {}
 
     for stamp, close in zip(stamps, closes, strict=True):
         if close is None:
             continue
 
-        prices[dt.datetime.fromtimestamp(stamp, tz=zone).date()] = float(close)
+        if not _is_number(value=close) or close <= 0:
+            raise QuotesUnavailable(
+                f"the price feed published a close that is not a price ({close!r})"
+            )
+
+        try:
+            day: dt.date = dt.datetime.fromtimestamp(stamp, tz=zone).date()
+
+        except _MALFORMED as e:
+            raise QuotesUnavailable(
+                f"the price feed dated a bar with an unusable timestamp ({e})"
+            ) from e
+
+        prices[day] = float(close)
 
     return prices
 
@@ -148,62 +246,65 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
     arrive as the same empty dict.
 
     ``events`` comes back **present and null** for symbols that have none, which
-    is why every step below is `or {}` rather than `.get(key, {})`. A default
-    only applies to a missing key, and the key is not missing.
+    is why null is mapped to ``{}`` explicitly rather than with ``.get(key,
+    {})``: a default only applies to a missing key, and the key is not missing.
+    Nor with ``or {}``, which would also read ``[]``, ``0`` or ``false`` -- a
+    payload gone wrong -- as a fund that paid nothing.
     :param payload: The chart response body, requested with events=div
     :return: {ex-date: amount per share}, empty when the fund paid nothing
     :rtype: dict[dt.date, float]
     :raises QuotesUnavailable: when the payload is not a chart, or reports an
-        error, or carries no result
+        error, or carries no result, or reports an amount that is not a number
     """
 
-    try:
-        chart: Any = json.loads(s=payload)[CHART_ROOT]
+    series: Any = _series(payload=payload)
 
-    except (ValueError, KeyError, TypeError) as e:
-        raise QuotesUnavailable(
-            f"the price feed did not answer with a chart ({e})"
-        ) from e
+    # Read before the events, so a fund that pays nothing still has its offset
+    # checked: a null `meta` is a payload that has gone wrong whether or not
+    # anything was paid. `events` present and null, by contrast, is ordinary.
+    zone: dt.timezone = _zone(series=series, what="dividends")
+    offset: int = int(zone.utcoffset(None).total_seconds())
 
-    if chart.get("error"):
-        raise QuotesUnavailable(f"the price feed reported: {chart['error']}")
+    # Null or absent is "paid nothing". Anything else that is not a mapping --
+    # [], 0, false included -- is the feed being wrong, and is refused rather
+    # than read with `or {}`: an empty result here is recorded as "paid
+    # nothing" over whatever figure the refresh already had.
+    events: Any = series.get(EVENTS)
+    events = {} if events is None else events
 
-    results: Any = chart.get("result") or []
+    if not isinstance(events, dict):
+        raise QuotesUnavailable("the price feed reported events in no known shape")
 
-    if not results:
-        raise QuotesUnavailable("the price feed returned no series for that symbol")
+    dividends: Any = events.get(DIVIDENDS)
+    dividends = {} if dividends is None else dividends
 
-    series: Any = results[0]
-
-    # Guarded exactly as daily_closes guards the same read, down to the `.get(
-    # META, {})` that the line below deliberately does not use. The difference
-    # between the two lines is a difference between the fields: `events` present
-    # and null is the ordinary shape for a fund that pays nothing, while a null
-    # `meta` is a payload that has gone wrong, and every way the offset can be
-    # wrong ends the same way -- ex-dates that cannot be trusted. Falling back
-    # to UTC there would date every dividend plausibly and wrongly.
-    #
-    # What this replaces was the unguarded expression, which raised
-    # AttributeError out of a function whose docstring promises
-    # QuotesUnavailable -- and the caller catches that by name to decide whether
-    # a symbol has a quote page at all.
-    try:
-        offset: int = int(series.get(META, {}).get(GMT_OFFSET) or 0)
-
-    except (TypeError, ValueError, AttributeError) as e:
-        raise QuotesUnavailable(
-            f"the price feed dated its dividends with an unusable offset ({e})"
-        ) from e
-
-    events: Any = (series.get(EVENTS) or {}).get(DIVIDENDS) or {}
+    if not isinstance(dividends, dict):
+        raise QuotesUnavailable("the price feed reported dividends in no known shape")
 
     paid: dict[dt.date, float] = {}
 
-    for stamp, event in events.items():
-        amount: Any = (event or {}).get(AMOUNT)
+    for stamp, event in dividends.items():
+        # Null is the feed's "nothing here", as it is for a close. Anything
+        # else that is not an event is refused: skipped, it would leave an
+        # empty result, which the dividend refresh records as "paid nothing"
+        # over the figure it already had.
+        if event is None:
+            continue
+
+        if not isinstance(event, dict):
+            raise QuotesUnavailable(
+                f"the price feed reported a dividend in no known shape ({event!r})"
+            )
+
+        amount: Any = event.get(AMOUNT)
 
         if amount is None:
             continue
+
+        if not _is_number(value=amount):
+            raise QuotesUnavailable(
+                f"the price feed reported a dividend that is not an amount ({amount!r})"
+            )
 
         try:
             # Exchange time, not UTC, on daily_closes' reasoning: the feed states
@@ -214,13 +315,21 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
                 int(stamp) + offset, tz=dt.UTC
             ).date()
 
-        except ValueError, TypeError, OSError:
+        except _MALFORMED:
             continue
 
         # Summed rather than assigned. Two distributions can share an ex-date --
         # an income distribution and a capital gain, most often in December --
         # and the last one winning would silently drop the other.
-        paid[when] = paid.get(when, 0.0) + float(amount)
+        total: float = paid.get(when, 0.0) + float(amount)
+
+        # Each amount is finite; their sum need not be.
+        if not math.isfinite(total):
+            raise QuotesUnavailable(
+                f"the price feed reported dividends on {when} that sum past a float"
+            )
+
+        paid[when] = total
 
     return paid
 

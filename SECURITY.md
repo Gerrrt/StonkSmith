@@ -94,6 +94,20 @@ directories. That covers the account databases, the config, the run log, page
 captures and screenshots, the saved browser session, the Playwright trace, the
 Chromium profile directory, and gspread's stored Google credentials.
 
+An `export` from `stonksmithdb` is the one file that goes wherever you point
+it, often outside `~/.stonksmith`, so it gets no cover from the directory mode.
+It is created `0600`, and an existing file is narrowed before it is
+overwritten. A text cell that would open as a spreadsheet formula (`=`, `+`,
+`-`, `@`) is written with a leading apostrophe, because descriptions and
+nicknames are text a broker controls.
+
+**A plugin runs only if nobody else could have written it.** Brokers and
+modules under `~/.stonksmith` are executed, so before running one the loaders
+check what the directory mode is meant to guarantee, as OpenSSH's
+`StrictModes` does: the file and its directory must be yours and not writable
+by group or others. A plugin that fails is skipped with the reason. This is a
+POSIX check and does nothing on Windows.
+
 The directory modes are the load-bearing half: `~/.stonksmith/playwright` holds
 files StonkSmith does not write — Playwright saves the trace, Chromium populates
 the profile, and the CDP profile is created by a command StonkSmith only prints.
@@ -263,6 +277,11 @@ In place:
   shipped its own `playwright_stealth/`, macOS and Linux CI resolved different
   copies, and the type check and the test suite disagreed across platforms for
   days.
+
+A full assessment against the threat model is in
+[`docs/pentest-report.md`](docs/pentest-report.md). The seeded parser fuzzer
+behind it is `scripts/fuzz_parsers.py`, and it writes nothing and needs no
+network, so it can be re-run at any time.
 
 Not in place, and worth knowing: there is no secret scanning in CI. Dependabot's
 *security* updates are on, but those only fire once an advisory exists, and the

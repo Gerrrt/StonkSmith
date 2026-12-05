@@ -14,6 +14,7 @@ not a traceback that costs the run every other account it had already scraped.
 """
 
 import datetime as dt
+import math
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -34,6 +35,8 @@ _NOT_NUMERIC = re.compile(pattern=r"[^\d.,]")
 
 #: A unit suffix that changes what the number means. Silently dropping the "%"
 #: off "1.5%" would store a rate as if it were dollars.
+_EXPONENT = re.compile(pattern=r"\d[.,]?\s*[eE]\s*[+-]?\d")
+
 _HAS_UNIT = re.compile(pattern=r"[%‰]|\b(?:bps|pct|percent)\b", flags=re.IGNORECASE)
 
 #: Date formats seen across the brokers, most specific first.
@@ -101,14 +104,24 @@ def to_amount(text: Any) -> float | None:
         return None
 
     if isinstance(text, int | float):
-        return float(text)
+        # NaN and infinity are floats and are not amounts; an int too large
+        # for a float raises rather than saturating. Neither is a balance.
+        try:
+            value: float = float(text)
+
+        except OverflowError:
+            return None
+
+        return value if math.isfinite(value) else None
 
     if isinstance(text, Decimal):
         try:
-            return float(text)
+            converted: float = float(text)
 
         except ValueError, OverflowError, InvalidOperation:
             return None
+
+        return converted if math.isfinite(converted) else None
 
     if not isinstance(text, str):
         # Anything else is not an amount. Stringifying it first would let
@@ -142,6 +155,12 @@ def _amount_from_text(text: str) -> float | None:
     if _HAS_UNIT.search(string=raw):
         return None
 
+    # "1e400" would otherwise lose its "e" below and read as 1400 -- a number
+    # assembled from a value that said something else. No broker here writes
+    # amounts in scientific notation, so this is refused rather than guessed.
+    if _EXPONENT.search(string=raw):
+        return None
+
     # Accounting negatives: "(1,234.56)" and "($1,234.56)" are both -1234.56.
     negative: bool = raw.startswith("(") and raw.endswith(")")
     if negative:
@@ -172,6 +191,11 @@ def _amount_from_text(text: str) -> float | None:
         value = float(digits)
 
     except ValueError:
+        return None
+
+    # float() saturates rather than raising: four hundred digits are inf, and
+    # inf passes every "is None" check downstream on its way into a total.
+    if not math.isfinite(value):
         return None
 
     return -value if negative and value else value

@@ -150,8 +150,11 @@ specific; the path to the rendered brief is printed at the end.
   read, price or parse instead of counting it as zero. The retirement projection
   alone refuses a dozen inputs that would otherwise print a confident wrong
   number. See [`docs/retirement.md`](docs/retirement.md).
-- **Threat-modelled.** [`docs/threat-model.md`](docs/threat-model.md) maps assets,
-  adversaries and trust boundaries to controls, STRIDE by component.
+- **Threat-modelled, then attacked.** [`docs/threat-model.md`](docs/threat-model.md)
+  maps assets, adversaries and trust boundaries to controls, STRIDE by
+  component. [`docs/pentest-report.md`](docs/pentest-report.md) tests it: a
+  seeded fuzzer and a manual review found six issues, each fixed with a
+  regression test that fails without its fix.
 - **Secrets in the OS keyring, data owner-only.** Credentials never touch the
   databases or config. Every file StonkSmith writes is `0600`, every directory
   `0700`, and the rendered brief carries a `default-src 'none'`
@@ -669,8 +672,8 @@ Current safeguards:
 
 - **Everything StonkSmith writes is owner-only** — `0600` for files, `0700` for
   the directories under `~/.stonksmith`. That covers the databases, the config,
-  the run log, page captures, the saved browser session and the Playwright
-  trace.
+  the run log, page captures, the saved browser session, the Playwright trace,
+  and an `export`, wherever you point it.
 
 > [!IMPORTANT]
 > Passing `-p` on the command line still exposes the secret to your shell
@@ -679,6 +682,8 @@ Current safeguards:
 
 [`docs/threat-model.md`](docs/threat-model.md) maps the assets, adversaries and
 trust boundaries to those controls, STRIDE by component.
+[`docs/pentest-report.md`](docs/pentest-report.md) is a security assessment
+against that model, with findings, fixes and retests.
 
 [`SECURITY.md`](SECURITY.md) is the full account, including the risks this
 project accepts rather than solves — the CDP debugging port, and what a rebuilt

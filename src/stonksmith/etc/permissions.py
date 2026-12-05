@@ -19,6 +19,8 @@ says so rather than implying otherwise.
 """
 
 import contextlib
+import os
+import stat
 from pathlib import Path
 
 #: A file only its owner may read or write.
@@ -63,3 +65,112 @@ def restrict_dir(path: Path) -> None:
 
     with contextlib.suppress(OSError):
         path.chmod(mode=OWNER_ONLY_DIR)
+
+
+def _checked(path: Path, boundary: Path | None) -> list[Path]:
+    """
+    Every path whose owner and mode decide what a plugin import runs.
+
+    The file, as written and as resolved. Each directory from the file up to
+    ``boundary``, inclusive: whoever can write any one of them can rename the
+    checked file or directory away and put their own in its place between the
+    check and the import. The directory the file resolves to, when it is a
+    symlink. And the ``__pycache__`` beside the file, with its entries for this
+    module, because importlib runs a matching .pyc in place of the source.
+    :param path: The plugin file
+    :param boundary: The trusted root the plugin sits under, or None
+    :return: The paths, each once, nearest first
+    :rtype: list[Path]
+    """
+
+    resolved: Path = path.resolve()
+    candidates: list[Path] = [path, resolved]
+
+    for directory in (path.parent, *path.parent.parents):
+        candidates.append(directory)
+
+        if boundary is None or directory == boundary:
+            break
+
+    else:
+        # The file is not under the boundary at all: keep only its own
+        # directory, which is what was checked before there was a boundary.
+        candidates = [path, resolved, path.parent]
+
+    candidates.append(resolved.parent)
+
+    # The target's own chain, when the boundary holds it -- unsafe_to_run()
+    # refuses a target outside it before getting here. A symlink to
+    # shared/slot/probe.py is only as safe as shared/, which someone else
+    # could otherwise use to swap slot/ out.
+    if boundary is not None:
+        root: Path = boundary.resolve()
+
+        for directory in resolved.parents:
+            candidates.append(directory)
+
+            if directory == root:
+                break
+
+    for folder in {path.parent, resolved.parent}:
+        cache: Path = folder / "__pycache__"
+
+        if cache.is_dir():
+            candidates.append(cache)
+            candidates.extend(sorted(cache.glob(f"{path.stem}.*")))
+
+    return list(dict.fromkeys(candidates))
+
+
+def unsafe_to_run(path: Path, boundary: Path | None = None) -> str | None:
+    """
+    Why a plugin file must not be executed, or None when it may be.
+
+    The loaders run every broker and module under ``~/.stonksmith``. The
+    directory modes above are what is meant to keep anyone else from putting
+    code there, and they are best-effort -- so before running a file, check
+    what the chmod was supposed to guarantee, the way OpenSSH's StrictModes
+    checks ``authorized_keys``: refuse it if anything that decides what the
+    import runs is writable by group or others, or owned by someone other than
+    the user running StonkSmith. ``_checked()`` says what "anything" is.
+
+    Group *readability* is not refused. A home directory on a shared machine is
+    often group-readable by policy, and reading a plugin is not changing it.
+    :param path: The plugin file about to be executed
+    :param boundary: The trusted root it sits under, ``~/.stonksmith`` for the
+        loaders; every directory up to and including it is checked
+    :return: The reason to refuse it, or None
+    :rtype: str | None
+    """
+
+    getuid = getattr(os, "getuid", None)
+
+    # Windows has no owner uid or mode bits to check, and its ACLs are not
+    # something a mode test can read. The check is a POSIX hardening.
+    if getuid is None:
+        return None
+
+    uid: int = getuid()
+
+    # A target outside the trusted root has no chain that ends anywhere
+    # trusted, so there is nothing to check it up to. Refused, not checked.
+    if boundary is not None and not path.resolve().is_relative_to(boundary.resolve()):
+        return f"{path} points outside {boundary}, to {path.resolve()}"
+
+    for candidate in _checked(path=path, boundary=boundary):
+        try:
+            info = candidate.stat()
+
+        except OSError as e:
+            return f"{candidate} could not be checked ({e.strerror})"
+
+        if info.st_uid != uid:
+            return f"{candidate} is owned by uid {info.st_uid}, not by you"
+
+        if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return (
+                f"{candidate} is writable by other users "
+                f"(mode {stat.S_IMODE(info.st_mode):o}); chmod go-w it to load it"
+            )
+
+    return None

@@ -12,6 +12,7 @@ from stonksmith.etc.broker_db import BrokerDatabase
 from stonksmith.etc.broker_nav import BrokerNavigator
 from stonksmith.etc.logger import stonksmith_logger
 from stonksmith.etc.paths import package_root
+from stonksmith.etc.permissions import unsafe_to_run
 
 
 class BrokerInfo(TypedDict):
@@ -194,6 +195,28 @@ class BrokerLoader:
 
         return self._class_from(name=name, key="nvpath", symbol="DatabaseNavigator")
 
+    @staticmethod
+    def _refuses(name: str, files: list[Path], boundary: Path) -> bool:
+        """
+        Whether any of a user broker's files is unsafe to execute, saying why.
+        :param name: The broker, for the message
+        :param files: Every file of it that would be executed
+        :param boundary: The operator's root, checked down to each file
+        :return: True when the broker must be skipped
+        :rtype: bool
+        """
+
+        for file in files:
+            reason: str | None = unsafe_to_run(path=file, boundary=boundary)
+
+            if reason is not None:
+                stonksmith_logger.fail(
+                    msg=f"Not loading broker {name}: {reason}",
+                )
+                return True
+
+        return False
+
     def get_brokers(self) -> dict[str, BrokerInfo]:
         """
         Scan directories and return a mapping of available brokers.
@@ -211,10 +234,11 @@ class BrokerLoader:
 
         brokers: dict[str, BrokerInfo] = {}
 
+        bundled: Path = Path(package_root) / "brokers"
         search_dirs: list[Path] = list(
             dict.fromkeys(
                 [
-                    Path(package_root) / "brokers",
+                    bundled,
                     self.stonksmith_path / "brokers",
                 ]
             )
@@ -238,6 +262,21 @@ class BrokerLoader:
 
                 # First root wins: a user broker never shadows a bundled one.
                 if name in brokers:
+                    continue
+
+                files: list[Path] = [broker_file] + [
+                    broker_dir / filename
+                    for filename in self._OPTIONAL_FILES.values()
+                    if (broker_dir / filename).is_file()
+                ]
+
+                # Only the operator's own root is checked: the bundled one is
+                # wherever the package was installed, and its modes belong to
+                # whoever installed it. Every file is checked, not broker.py
+                # alone, because each of them is executed.
+                if base_path != bundled and self._refuses(
+                    name=name, files=files, boundary=self.stonksmith_path
+                ):
                     continue
 
                 info: dict[str, str] = {"path": str(object=broker_file)}

@@ -86,6 +86,7 @@ in `SECURITY.md`'s accepted risks.
 | I | Another user reads databases, config, captures or traces | `0600` files and `0700` directories, re-applied on every run (`etc/permissions.py`, `etc/tool_setup.py`) | Residual: best-effort on filesystems without POSIX modes |
 | T / E | Another user claims a predictable path in `/tmp` first | No managed directory lives outside home. `tests/test_no_predictable_tmp_dir.py` enforces it | Closed |
 | I | LaunchAgent logs, which carry balances, are world-readable in `/tmp` | Logs go to `~/.stonksmith/logs`, and the install line chmods it to `0700` before bootstrap. `tests/test_agent_logs_are_not_world_readable.py` enforces it | Closed for new installs. An agent installed earlier keeps writing to `/tmp` until reinstalled |
+| I | An `export` lands outside `~/.stonksmith`, where the directory mode does not reach | Created `0600`, and an existing file is narrowed through its descriptor first (`helpers/db.py`) | Closed |
 | I | Stolen disk | Out of StonkSmith's reach | Mitigated by full-disk encryption, as `SECURITY.md` recommends |
 
 ### Backups
@@ -102,7 +103,8 @@ in `SECURITY.md`'s accepted risks.
 
 | | Threat | Control | Status |
 | --- | --- | --- | --- |
-| E | Code planted in `~/.stonksmith/brokers/` or `modules/` runs on the next invocation | Both directories are `0700`, so only the operator can write them. Loading by path is the plugin contract, not an accident | Residual, by design: anything that can write there already runs as the operator |
+| E | Code planted in `~/.stonksmith/brokers/` or `modules/` runs on the next invocation | Both directories are `0700`, so only the operator can write them. Before executing a plugin, the loaders also refuse any file or directory that is not the operator's or is group- or world-writable (`permissions.unsafe_to_run()`, `tests/test_a_plugin_runs_only_if_only_the_operator_can_write_it.py`). Loading by path is the plugin contract, not an accident | Residual, by design: anything that can write there as the operator already runs as the operator |
+| E | A broker's ticker or nickname in a notification is read as an `osascript` option | The body reaches `osascript` as an argument, never as script, and after the fixed title, so getopt has stopped reading options before it (`tests/test_banner_text_never_reaches_osascripts_options.py`) | Closed |
 | T | A config value interpreted as code | List options are split by line and parsed field by field. The one structured value uses `ast.literal_eval`, never `eval` | Closed |
 | T | Injection into SQL | Every value is a bound parameter. The four f-string statements interpolate only constants, and each carries a `noqa: S608` saying so | Closed, and Ruff `S` keeps it that way |
 
@@ -112,6 +114,8 @@ in `SECURITY.md`'s accepted risks.
 | --- | --- | --- | --- |
 | T | Markup in an account name or description runs in the brief | Every field is escaped (`tests/test_brief_escapes_scraped_text.py`). A Content-Security-Policy with `default-src 'none'` means a missed escape still runs no script, loads no remote resource and posts no form (`tests/test_brief_runs_nothing_even_unescaped.py`) | Closed, two layers |
 | T | A formula injected into the sheet | Cells are written RAW, so a leading `=` stays text | Closed |
+| T | A formula injected into an `export` CSV | A text cell opening with `=`, `+`, `-`, `@`, tab or CR gets a leading apostrophe. Plain numbers are left alone (`tests/test_an_export_is_owner_only_and_inert_in_a_spreadsheet.py`) | Closed |
+| T / D | A malformed feed payload or statement crashes the run, or prices a holding at NaN, infinity or zero | Parsers raise only their documented exception and return no non-finite figure. The seeded fuzzer `scripts/fuzz_parsers.py` checks both, and `tests/test_a_price_feed_cannot_crash_or_poison_a_valuation.py` replays a slice of it | Closed for the parsers fuzzed. See `docs/pentest-report.md` |
 | T | A spoofed price or a block page parsed as data | HTTPS with certificate verification left on (nothing sets `verify=False`). A block page that parses to no rows is reported, never valued at zero | Closed for network spoofing. A wrong price from a genuine feed is out of scope |
 | S | Ally's bot detection treats StonkSmith as an automated login | The human signs in. StonkSmith attaches over CDP afterwards | Residual: the CDP port is drivable by any local process while it is open |
 
@@ -139,6 +143,11 @@ in `SECURITY.md`'s accepted risks.
   answer to it.
 
 ## Next steps worth doing
+
+[`pentest-report.md`](pentest-report.md) tested this model and lists three
+informational items that are not fixed yet: non-finite numbers in a few
+config getters, user modules shadowing bundled ones by name, and two
+workflow refinements.
 
 - **Secret scanning in CI.** Nothing scans a pull request for a committed key.
   `test_no_operator_figures.py` covers portfolio figures, not credentials.
