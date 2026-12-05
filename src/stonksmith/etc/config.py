@@ -1543,3 +1543,98 @@ def get_alerts() -> tuple[AlertSettings, list[str]]:
         ),
         problems,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class BackupSettings:
+    """What [BACKUP] says, read and checked."""
+
+    #: age X25519 public keys, each one able to open every archive.
+    recipients: tuple[str, ...] = ()
+    #: Where archives are written and pruned.
+    directory: Path = stonksmith_path / "backups"
+    #: Days, ISO weeks and months to keep the newest archive from.
+    keep_daily: int = 7
+    keep_weekly: int = 4
+    keep_monthly: int = 12
+
+
+def get_backup() -> tuple[BackupSettings, list[str]]:
+    """
+    The [BACKUP] settings, each one checked and defaulted on its own.
+
+    A recipient that will not parse as an age public key is refused and named
+    rather than dropped: encrypting to the keys that remain would still
+    succeed, and the archive would then open only for somebody else's key.
+    :return: (the settings, the lines and values that were refused)
+    :rtype: tuple[BackupSettings, list[str]]
+    """
+
+    # Imported here so that reading any other option does not load the Rust
+    # extension.
+    import pyrage
+    from pyrage import x25519
+
+    config: configparser.ConfigParser = get_config()
+    default: BackupSettings = BackupSettings()
+    problems: list[str] = []
+
+    def text(option: str) -> str:
+        return config.get(section="BACKUP", option=option, fallback="").strip()
+
+    recipients: list[str] = []
+
+    for line in text("recipients").splitlines():
+        key: str = line.strip()
+
+        if not key:
+            continue
+
+        try:
+            x25519.Recipient.from_str(key)
+
+        except pyrage.RecipientError:
+            problems.append(f"recipients line {key[:16]!r}... is not an age public key")
+            continue
+
+        recipients.append(key)
+
+    directory: Path = default.directory
+    raw_directory: str = text("directory")
+
+    if raw_directory:
+        expanded: Path = Path(raw_directory).expanduser()
+
+        if expanded.is_absolute():
+            directory = expanded
+
+        else:
+            # Relative to what? Under launchd the working directory is /, so a
+            # relative path would land somewhere nobody looks.
+            problems.append(
+                f"directory {raw_directory!r} is not an absolute path; using "
+                f"{default.directory}"
+            )
+
+    def count(option: str, fallback: int) -> int:
+        raw: str = text(option)
+
+        if not raw:
+            return fallback
+
+        if not raw.isdigit() or int(raw) > 3650:
+            problems.append(f"{option} {raw!r} is not 0 to 3650; using {fallback}")
+            return fallback
+
+        return int(raw)
+
+    return (
+        BackupSettings(
+            recipients=tuple(recipients),
+            directory=directory,
+            keep_daily=count("keep_daily", default.keep_daily),
+            keep_weekly=count("keep_weekly", default.keep_weekly),
+            keep_monthly=count("keep_monthly", default.keep_monthly),
+        ),
+        problems,
+    )

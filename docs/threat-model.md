@@ -89,6 +89,16 @@ in `SECURITY.md`'s accepted risks.
 | I | An `export` lands outside `~/.stonksmith`, where the directory mode does not reach | Created `0600`, and an existing file is narrowed through its descriptor first (`helpers/db.py`) | Closed |
 | I | Stolen disk | Out of StonkSmith's reach | Mitigated by full-disk encryption, as `SECURITY.md` recommends |
 
+### Backups
+
+| | Threat | Control | Status |
+| --- | --- | --- | --- |
+| D | Losing the machine loses every database | `stonksmithdb backup` writes encrypted archives to a configurable directory, with daily, weekly and monthly retention. `backup drill` proves an archive restores | Closed once `[BACKUP] recipients` and an off-machine `directory` are set. Opt-in |
+| I | An archive read from a synced folder or a stolen laptop | age to X25519 recipients. The machine holds only the public key. The identity lives off the machine (`docs/backups.md`) | Closed, if the identity is kept where the docs say |
+| I | Plaintext left behind while a backup is made, or freed pages carried into it | Snapshot, `VACUUM`, tar and encryption happen in memory, and only ciphertext is written | Closed |
+| T / E | A crafted archive writes outside the workspaces (CVE-2007-4559) | Nothing is extracted by tarfile. Names come from a closed set, only regular files are read, sizes are bounded, and a restore writes only new directories (`tests/test_a_hostile_archive_is_refused.py`) | Closed |
+| S | A forged archive, made with the public recipient, is restored as yours | Every member must match the manifest's SHA-256, a restore overwrites nothing, and the drill prints live row counts beside the archive's | Residual: age has no sender authentication. Listed in `SECURITY.md` |
+
 ### Code that StonkSmith executes
 
 | | Threat | Control | Status |
