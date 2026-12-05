@@ -80,6 +80,30 @@ class OwnerOnlyTests(unittest.TestCase):
         self.assertEqual(mode(target), 0o600)
         self.assertEqual(cells(target), [["A"], ["1"]])
 
+    def test_a_reader_of_the_old_file_never_sees_the_new_one(self) -> None:
+        # fchmod does not revoke a descriptor someone opened while the file
+        # was 0644, and O_TRUNC writes the new history into that same inode.
+        # A new file renamed over the old one leaves that reader where it was.
+        target = self.dir / "transactions.csv"
+        target.write_text("old\n")
+        target.chmod(0o644)
+
+        with target.open(encoding="utf-8") as earlier:
+            write_csv(filename=target, headers=("A",), entries=[("secret",)])
+            self.assertEqual(earlier.read(), "old\n")
+
+        self.assertEqual(cells(target), [["A"], ["secret"]])
+
+    def test_no_scratch_file_is_left_beside_it(self) -> None:
+        target = self.dir / "transactions.csv"
+        write_csv(filename=target, headers=("A",), entries=[("1",)])
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [target.name])
+
+    def test_a_failed_write_leaves_neither_file_nor_scratch(self) -> None:
+        target = self.dir / "missing" / "transactions.csv"
+        write_csv(filename=target, headers=("A",), entries=[("1",)])
+        self.assertEqual(list(self.dir.iterdir()), [])
+
 
 class InertCellTests(unittest.TestCase):
     """No text cell opens as a formula."""

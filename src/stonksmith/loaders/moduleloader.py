@@ -328,7 +328,11 @@ class ModuleLoader:
                         # module's name means executing it. The operator's own
                         # root only; see BrokerLoader.get_brokers().
                         reason: str | None = (
-                            None if path == bundled else unsafe_to_run(path=file)
+                            None
+                            if path == bundled
+                            else unsafe_to_run(
+                                path=file, boundary=Path(stonksmith_path)
+                            )
                         )
 
                         if reason is not None:

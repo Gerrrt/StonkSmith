@@ -67,7 +67,49 @@ def restrict_dir(path: Path) -> None:
         path.chmod(mode=OWNER_ONLY_DIR)
 
 
-def unsafe_to_run(path: Path) -> str | None:
+def _checked(path: Path, boundary: Path | None) -> list[Path]:
+    """
+    Every path whose owner and mode decide what a plugin import runs.
+
+    The file, as written and as resolved. Each directory from the file up to
+    ``boundary``, inclusive: whoever can write any one of them can rename the
+    checked file or directory away and put their own in its place between the
+    check and the import. The directory the file resolves to, when it is a
+    symlink. And the ``__pycache__`` beside the file, with its entries for this
+    module, because importlib runs a matching .pyc in place of the source.
+    :param path: The plugin file
+    :param boundary: The trusted root the plugin sits under, or None
+    :return: The paths, each once, nearest first
+    :rtype: list[Path]
+    """
+
+    resolved: Path = path.resolve()
+    candidates: list[Path] = [path, resolved]
+
+    for directory in (path.parent, *path.parent.parents):
+        candidates.append(directory)
+
+        if boundary is None or directory == boundary:
+            break
+
+    else:
+        # The file is not under the boundary at all: keep only its own
+        # directory, which is what was checked before there was a boundary.
+        candidates = [path, resolved, path.parent]
+
+    candidates.append(resolved.parent)
+
+    for folder in {path.parent, resolved.parent}:
+        cache: Path = folder / "__pycache__"
+
+        if cache.is_dir():
+            candidates.append(cache)
+            candidates.extend(sorted(cache.glob(f"{path.stem}.*")))
+
+    return list(dict.fromkeys(candidates))
+
+
+def unsafe_to_run(path: Path, boundary: Path | None = None) -> str | None:
     """
     Why a plugin file must not be executed, or None when it may be.
 
@@ -75,14 +117,15 @@ def unsafe_to_run(path: Path) -> str | None:
     directory modes above are what is meant to keep anyone else from putting
     code there, and they are best-effort -- so before running a file, check
     what the chmod was supposed to guarantee, the way OpenSSH's StrictModes
-    checks ``authorized_keys``: refuse it if the file or the directory holding
-    it is writable by group or others, or if either is owned by someone other
-    than the user running StonkSmith.
+    checks ``authorized_keys``: refuse it if anything that decides what the
+    import runs is writable by group or others, or owned by someone other than
+    the user running StonkSmith. ``_checked()`` says what "anything" is.
 
-    Only the file and its directory, not every ancestor: a home directory on a
-    shared machine is often group-readable by policy, and ``~/.stonksmith``
-    itself is covered because a plugin's directory sits inside it.
+    Group *readability* is not refused. A home directory on a shared machine is
+    often group-readable by policy, and reading a plugin is not changing it.
     :param path: The plugin file about to be executed
+    :param boundary: The trusted root it sits under, ``~/.stonksmith`` for the
+        loaders; every directory up to and including it is checked
     :return: The reason to refuse it, or None
     :rtype: str | None
     """
@@ -96,7 +139,7 @@ def unsafe_to_run(path: Path) -> str | None:
 
     uid: int = getuid()
 
-    for candidate in (path, path.parent):
+    for candidate in _checked(path=path, boundary=boundary):
         try:
             info = candidate.stat()
 

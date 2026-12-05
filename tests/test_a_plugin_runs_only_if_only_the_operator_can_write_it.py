@@ -88,6 +88,56 @@ class UnsafeToRunTests(unittest.TestCase):
         with patch.object(os, "getuid", return_value=os.getuid() + 1):
             self.assertIn("owned", unsafe_to_run(path=self.file) or "")
 
+    def test_a_writable_ancestor_inside_the_boundary_is_not(self) -> None:
+        # Whoever can write brokers/ can rename probe/ away and put their own
+        # in its place between the check and the import.
+        middle = self.root / "brokers"
+        nested = middle / "probe"
+        nested.mkdir(parents=True, mode=0o700)
+        plugin = nested / "broker.py"
+        plugin.write_text("")
+        plugin.chmod(0o600)
+
+        self.assertIsNone(unsafe_to_run(path=plugin, boundary=self.root))
+
+        middle.chmod(0o777)
+        self.addCleanup(middle.chmod, 0o700)
+        self.assertIn(str(middle), unsafe_to_run(path=plugin, boundary=self.root) or "")
+
+    def test_a_symlink_is_judged_by_where_it_points(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        target = elsewhere / "real.py"
+        target.write_text("")
+        target.chmod(0o600)
+        link = self.root / "linked.py"
+        link.symlink_to(target)
+
+        self.assertIsNone(unsafe_to_run(path=link))
+
+        elsewhere.chmod(0o777)
+        self.addCleanup(elsewhere.chmod, 0o700)
+        self.assertIn(str(elsewhere), unsafe_to_run(path=link) or "")
+
+    def test_a_writable_bytecode_cache_is_not(self) -> None:
+        # importlib runs a matching .pyc in place of the source, so a cache
+        # someone else can write is the same as a plugin they can write.
+        cache = self.root / "__pycache__"
+        cache.mkdir(mode=0o700)
+        compiled = cache / "plugin.cpython-314.pyc"
+        compiled.write_bytes(b"")
+        compiled.chmod(0o600)
+
+        self.assertIsNone(unsafe_to_run(path=self.file))
+
+        compiled.chmod(0o666)
+        self.assertIn(str(compiled), unsafe_to_run(path=self.file) or "")
+
+        compiled.chmod(0o600)
+        cache.chmod(0o777)
+        self.addCleanup(cache.chmod, 0o700)
+        self.assertIn(str(cache), unsafe_to_run(path=self.file) or "")
+
 
 @unittest.skipUnless(POSIX, "file ownership and modes are POSIX")
 class LoaderTests(unittest.TestCase):
@@ -108,6 +158,15 @@ class LoaderTests(unittest.TestCase):
 
     def test_a_writable_broker_is_not_discovered(self) -> None:
         self.plugin(self.home / "brokers" / "probe" / "broker.py", 0o666)
+        loader = BrokerLoader()
+        loader.stonksmith_path = self.home
+
+        self.assertNotIn("probe", loader.get_brokers())
+
+    def test_a_broker_under_a_writable_brokers_directory_is_not(self) -> None:
+        self.plugin(self.home / "brokers" / "probe" / "broker.py", 0o600)
+        (self.home / "brokers").chmod(0o777)
+        self.addCleanup((self.home / "brokers").chmod, 0o700)
         loader = BrokerLoader()
         loader.stonksmith_path = self.home
 

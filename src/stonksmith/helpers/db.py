@@ -6,12 +6,11 @@ import contextlib
 import csv
 import os
 import re
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 import tabulate
-
-from stonksmith.etc.permissions import OWNER_ONLY_FILE
 
 #: What a spreadsheet reads as the start of a formula when it opens a CSV.
 #: OWASP's list: the four operators, plus tab and carriage return, which some
@@ -74,22 +73,27 @@ def write_csv(
     """
 
     path: Path = Path(filename).expanduser()
-    try:
-        # Created 0600 rather than chmodded after. An export goes wherever the
-        # operator points it -- usually the working directory or /tmp, outside
-        # the 0700 directory that covers everything else -- and at the umask it
-        # was every recorded balance, readable by every account on the machine.
-        # O_CREAT's mode only applies to a new file, so one that was already
-        # there is narrowed through the open descriptor -- not by path, which
-        # could name something else by then -- before anything is written.
-        handle: int = os.open(
-            path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, OWNER_ONLY_FILE
-        )
+    scratch: Path | None = None
 
-        # Best-effort, on permissions.restrict()'s reasoning: no fchmod on
-        # Windows, and no POSIX modes on some mounts.
-        with contextlib.suppress(OSError, AttributeError):
-            os.fchmod(handle, OWNER_ONLY_FILE)
+    try:
+        # A fresh 0600 file beside the target, renamed over it once written.
+        #
+        # Not chmodded after: an export goes wherever the operator points it --
+        # usually the working directory or /tmp, outside the 0700 directory
+        # that covers everything else -- and at the umask it was every
+        # recorded balance, readable by every account on the machine.
+        #
+        # Not opened in place either, even with fchmod first. A file that was
+        # 0644 may already be open in someone else's process, and narrowing the
+        # mode revokes no descriptor; truncating writes the new history into
+        # that same inode for them to read. Renaming a new inode over it leaves
+        # that reader holding the old one. It also refuses, rather than writes
+        # into, a file another user owns in a sticky directory such as /tmp:
+        # the rename fails, which is reported below.
+        handle, name = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        scratch = Path(name)
 
         with os.fdopen(handle, mode="w", newline="", encoding="utf-8") as f:
             write = csv.writer(
@@ -101,8 +105,16 @@ def write_csv(
             write.writerow([inert(cell=cell) for cell in headers])
             write.writerows([inert(cell=cell) for cell in row] for row in entries)
 
+        scratch.replace(path)
+        scratch = None
+
     except OSError as e:
         print(f"[-] Error writing CSV to {filename}: {e}")
+
+    finally:
+        if scratch is not None:
+            with contextlib.suppress(OSError):
+                scratch.unlink()
 
 
 def write_list(filename: str | Path, entries: Sequence[object]) -> None:

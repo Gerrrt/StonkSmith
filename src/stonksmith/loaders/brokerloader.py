@@ -196,17 +196,18 @@ class BrokerLoader:
         return self._class_from(name=name, key="nvpath", symbol="DatabaseNavigator")
 
     @staticmethod
-    def _refuses(name: str, files: list[Path]) -> bool:
+    def _refuses(name: str, files: list[Path], boundary: Path) -> bool:
         """
         Whether any of a user broker's files is unsafe to execute, saying why.
         :param name: The broker, for the message
         :param files: Every file of it that would be executed
+        :param boundary: The operator's root, checked down to each file
         :return: True when the broker must be skipped
         :rtype: bool
         """
 
         for file in files:
-            reason: str | None = unsafe_to_run(path=file)
+            reason: str | None = unsafe_to_run(path=file, boundary=boundary)
 
             if reason is not None:
                 stonksmith_logger.fail(
@@ -273,7 +274,9 @@ class BrokerLoader:
                 # wherever the package was installed, and its modes belong to
                 # whoever installed it. Every file is checked, not broker.py
                 # alone, because each of them is executed.
-                if base_path != bundled and self._refuses(name=name, files=files):
+                if base_path != bundled and self._refuses(
+                    name=name, files=files, boundary=self.stonksmith_path
+                ):
                     continue
 
                 info: dict[str, str] = {"path": str(object=broker_file)}
