@@ -27,6 +27,17 @@ hides its assumptions is one nobody can check:
   reserve time are not modelled.
 * **Months are whole.** Pay is looked up on the first of each month, and
   service is counted in completed months, the way a retirement order counts it.
+
+**A medical retirement is the same High-3 with a different percentage.** Under
+10 U.S.C. 1401, Formula No. 1, a member retired for disability under chapter 61
+takes the greater of the plan's multiplier times years of service or the DoD
+disability rating, the rating capped at 75%. The service half has no cap of
+its own: Pub. L. 111-383 struck the column that held all of it to 75%, so a
+career past 30 years can earn more on service than any rating. Since the 2016
+NDAA (Pub. L. 114-92) that multiplier is the one section 1409 sets, so 2.0%
+under BRS and 2.5% under legacy High-3 -- not a flat 2.5% for everyone, which
+is what a lot of older material still says. A member on the temporary
+disability retired list is paid at least 50% while on it.
 """
 
 import datetime as dt
@@ -41,6 +52,18 @@ MULTIPLIERS: dict[str, float] = {"brs": 2.0, "high3": 2.5}
 
 #: Fewest years that earn a regular active-duty retirement.
 MINIMUM_YEARS = 20
+
+#: Most of the pay base the disability rating alone can pay. It does not cap
+#: the service alternative. 10 U.S.C. 1401, Formula No. 1, column 2.
+DISABILITY_CAP = 75.0
+
+#: Least of the pay base paid while on the temporary disability retired list.
+#: 10 U.S.C. 1401, Formula No. 2, column 3.
+TDRL_FLOOR = 50.0
+
+#: Lowest DoD rating that retires a member short of twenty years. Below it the
+#: member is separated with severance pay instead. 10 U.S.C. 1201(b)(3).
+MINIMUM_RATING = 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +104,94 @@ class Pension:
         """Whether the service reaches a regular retirement at all."""
 
         return self.months_of_service >= MINIMUM_YEARS * 12
+
+
+@dataclass(frozen=True, slots=True)
+class MedicalPension:
+    """
+    A chapter 61 disability retirement, built on the same High-3 as a regular one.
+
+    The longevity half is a Pension at the medical retirement date: its High-3
+    and its years of service are exactly what a regular retirement on that day
+    would use. Only the percentage applied to High-3 differs.
+    """
+
+    longevity: Pension
+    #: The DoD (not VA) disability rating, in percent.
+    rating: float
+    #: Whether the member is placed on the temporary disability retired list.
+    tdrl: bool
+
+    @property
+    def service_percent(self) -> float:
+        """Plan multiplier times years of service, before the cap."""
+
+        return self.longevity.multiplier * self.longevity.years_of_service
+
+    @property
+    def floor(self) -> float:
+        """The least share paid regardless of rating or service."""
+
+        return TDRL_FLOOR if self.tdrl else 0.0
+
+    @property
+    def rated_percent(self) -> float:
+        """The rating as the formula uses it: capped at 75%."""
+
+        return min(self.rating, DISABILITY_CAP)
+
+    @property
+    def percent(self) -> float:
+        """The share of High-3 paid: the greater basis, floored on the TDRL."""
+
+        return max(self.service_percent, self.rated_percent, self.floor)
+
+    @property
+    def basis(self) -> str:
+        """Which rule set the percentage, for the line that prints it."""
+
+        if self.service_percent >= max(self.rated_percent, self.floor):
+            return "service"
+
+        if self.floor > self.rated_percent:
+            return "the TDRL floor"
+
+        return "the 75% cap" if self.rating > DISABILITY_CAP else "the rating"
+
+    @property
+    def monthly(self) -> float:
+        """The gross monthly benefit, before any VA offset, tax or SBP premium."""
+
+        return self.longevity.high_three * self.percent / 100
+
+    @property
+    def eligible(self) -> bool:
+        """
+        Whether this is a retirement at all, rather than severance.
+
+        A rating of 30% retires a member at any length of service; twenty years
+        retires one at any rating. Short of both, chapter 61 separates with a
+        lump sum, which this does not project.
+        """
+
+        return self.rating >= MINIMUM_RATING or self.longevity.eligible
+
+
+def medical_pension(longevity: Pension, rating: float, tdrl: bool) -> MedicalPension:
+    """
+    A disability retirement on the same date and High-3 as a regular projection.
+    :param longevity: The regular projection at the medical retirement date
+    :param rating: The DoD disability rating, 0 to 100
+    :param tdrl: Whether the member goes to the temporary disability retired list
+    :return: The disability pension
+    :rtype: MedicalPension
+    :raises ValueError: on a rating outside 0 to 100
+    """
+
+    if not 0 <= rating <= 100:
+        raise ValueError(f"A disability rating is 0 to 100, not {rating:g}")
+
+    return MedicalPension(longevity=longevity, rating=rating, tdrl=tdrl)
 
 
 def add_months(day: dt.date, months: int) -> dt.date:
@@ -194,26 +305,33 @@ def project_pension(
 
     priced: list[float] = []
     unpriced: list[dt.date] = []
+    served: int = completed_months(start=basd, end=retire_on)
 
-    for back in range(HIGH_THREE_MONTHS, 0, -1):
+    # Under 36 months of service the average is over the months served, not
+    # 36 (10 U.S.C. 1407(c)). Only a medical retirement can be that short, and
+    # reaching back before the BASD would price pay that was never earned.
+    # Less than one completed month still prices one, from the BASD, rather
+    # than averaging nothing into a pay base of zero.
+    for back in range(min(HIGH_THREE_MONTHS, max(served, 1)), 0, -1):
         month: dt.date = add_months(retire_on.replace(day=1), -back)
-        grade: str = grade_on(current=current_grade, promotions=promotions, day=month)
-        rate: float | None = pay_for(grade, month)
+        # A BASD after the first puts the first month served partly before
+        # service: price it from the BASD, so the band is one actually held.
+        day: dt.date = max(month, basd)
+        grade: str = grade_on(current=current_grade, promotions=promotions, day=day)
+        rate: float | None = pay_for(grade, day)
 
         if rate is None:
             unpriced.append(month)
             continue
 
         priced.append(
-            grown(
-                pay=rate, table_year=table_year, day=month, raise_percent=raise_percent
-            )
+            grown(pay=rate, table_year=table_year, day=day, raise_percent=raise_percent)
         )
 
     return Pension(
         plan=plan,
         retire_on=retire_on,
-        months_of_service=completed_months(start=basd, end=retire_on),
+        months_of_service=served,
         high_three=sum(priced) / len(priced) if priced else 0.0,
         multiplier=MULTIPLIERS[plan],
         unpriced=tuple(unpriced),

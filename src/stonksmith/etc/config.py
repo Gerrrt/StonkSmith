@@ -11,6 +11,7 @@ import ast
 import configparser
 import datetime as dt
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1244,6 +1245,15 @@ class RetirementSettings:
     #: listed; this is for the ones the data cannot tell apart, such as a
     #: child's Trump Account kept as a manual account.
     exclude_accounts: tuple[str, ...] = ()
+    #: The DoD disability rating a medical retirement is projected at, or None
+    #: when no medical scenario is asked for. Setting it is what turns one on.
+    disability_percent: float | None = None
+    #: When the medical retirement would happen, YYYY-MM-DD. Defaults to
+    #: retire_on, which compares the two on the same day.
+    medical_retire_on: str = ""
+    #: Whether the medical retirement starts on the temporary disability
+    #: retired list, which pays at least 50% while on it.
+    tdrl: bool = False
 
 
 def _promotions(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1276,6 +1286,69 @@ def _promotions(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
         pairs.append((fields[0], fields[1]))
 
     return pairs, refused
+
+
+def _medical(
+    text: Callable[[str], str], retire_on: str, problems: list[str]
+) -> tuple[float | None, str, bool]:
+    """
+    Read the medical retirement keys of [RETIREMENT].
+
+    Unlike the growth rates, nothing here has a default to fall back to: a
+    rating that does not parse is not some other rating, so the scenario is
+    dropped and said, rather than projected at a number nobody wrote.
+    :param text: Reads one option, stripped
+    :param retire_on: The regular retirement date, the medical date's default
+    :param problems: Where anything unusable is named
+    :return: (rating or None, medical date, on TDRL)
+    :rtype: tuple[float | None, str, bool]
+    """
+
+    raw: str = text("disability_percent").rstrip("%").strip()
+    medical_on: str = text("medical_retire_on")
+    tdrl_raw: str = text("tdrl").lower()
+
+    if not raw:
+        if medical_on or tdrl_raw:
+            problems.append(
+                "medical_retire_on and tdrl mean nothing without "
+                "disability_percent; no medical retirement projected"
+            )
+        return None, "", False
+
+    try:
+        rating: float = float(raw)
+
+    except ValueError:
+        problems.append(
+            f"disability_percent {raw!r} is not a number; "
+            "no medical retirement projected"
+        )
+        return None, "", False
+
+    if not (math.isfinite(rating) and 0 <= rating <= 100):
+        problems.append(
+            f"disability_percent {rating:g} is outside 0 to 100; "
+            "no medical retirement projected"
+        )
+        return None, "", False
+
+    try:
+        dt.date.fromisoformat(medical_on or retire_on)
+
+    except ValueError:
+        problems.append(
+            f"medical_retire_on {medical_on!r} is not a YYYY-MM-DD date; "
+            "no medical retirement projected"
+        )
+        return None, "", False
+
+    tdrl: bool = tdrl_raw in ("yes", "true", "on", "1")
+
+    if tdrl_raw and not tdrl and tdrl_raw not in ("no", "false", "off", "0"):
+        problems.append(f"tdrl {tdrl_raw!r} is not yes or no; using no")
+
+    return rating, medical_on or retire_on, tdrl
 
 
 def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
@@ -1340,6 +1413,9 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
 
     promotions, refused = _promotions(raw=text("promotions"))
     problems.extend(f"unreadable promotions line, skipped: {r!r}" for r in refused)
+    disability, medical_on, tdrl = _medical(
+        text=text, retire_on=retire_on, problems=problems
+    )
 
     return (
         RetirementSettings(
@@ -1354,6 +1430,9 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
                 for line in text("exclude_accounts").splitlines()
                 if line.strip()
             ),
+            disability_percent=disability,
+            medical_retire_on=medical_on,
+            tdrl=tdrl,
         ),
         problems,
     )

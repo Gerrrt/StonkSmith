@@ -19,6 +19,7 @@ it, and the arithmetic is only worth showing if a reader can see which inputs
 to argue with.
 """
 
+import dataclasses
 import datetime as dt
 import math
 from collections.abc import Callable
@@ -46,11 +47,14 @@ from stonksmith.helpers.dfas import (
 )
 from stonksmith.helpers.retirement import (
     HIGH_THREE_MONTHS,
+    MedicalPension,
     Pension,
     Promotion,
     add_months,
+    completed_months,
     grade_on,
     grown,
+    medical_pension,
     project_balance,
     project_pension,
 )
@@ -109,6 +113,23 @@ class Career:
     basd: dt.date
     retire_on: dt.date
     promotions: list[Promotion]
+    #: The medical retirement date, when [RETIREMENT] asks for that scenario.
+    medical_on: dt.date | None = None
+
+    @property
+    def medical(self) -> Career | None:
+        """The same career ending on the medical date instead, if there is one."""
+
+        if self.medical_on is None:
+            return None
+
+        return dataclasses.replace(self, retire_on=self.medical_on, medical_on=None)
+
+    @property
+    def last_day(self) -> dt.date:
+        """The later of the two retirement dates: how far pay must be priced."""
+
+        return max(self.retire_on, self.medical_on or self.retire_on)
 
 
 def newest_cached_table(key: str, root: Path = stonksmith_path) -> Path | None:
@@ -163,6 +184,11 @@ def read_career(settings: RetirementSettings, report: Report) -> Career | None:
         basd=basd,
         retire_on=dt.date.fromisoformat(settings.retire_on),
         promotions=promotions,
+        medical_on=(
+            dt.date.fromisoformat(settings.medical_retire_on)
+            if settings.disability_percent is not None
+            else None
+        ),
     )
 
 
@@ -235,8 +261,8 @@ def load_tables(
     """
     The pay page for every grade family held before retirement.
 
-    A promotion effective on or after the retirement date is never priced, so
-    it does not make a family's table required.
+    A promotion effective on or after the last retirement date projected is
+    never priced, so it does not make a family's table required.
     :param career: The checked career
     :param report: Where problems go
     :param root: Where the cache lives, for tests
@@ -245,7 +271,7 @@ def load_tables(
     """
 
     grades: set[str] = {career.grade} | {
-        step.grade for step in career.promotions if step.effective < career.retire_on
+        step.grade for step in career.promotions if step.effective < career.last_day
     }
     tables: dict[str, PayTable] = {}
 
@@ -765,12 +791,23 @@ def setup(
         )
         return None
 
-    if career.retire_on <= today:
-        report.fail(
-            f"retire_on {career.retire_on} is not in the future; this projects "
-            "forward from today and cannot rebuild a past portfolio."
-        )
-        return None
+    for option, day in (
+        ("retire_on", career.retire_on),
+        ("medical_retire_on", career.medical_on),
+    ):
+        if day is not None and day <= today:
+            report.fail(
+                f"{option} {day} is not in the future; this projects forward "
+                "from today and cannot rebuild a past portfolio."
+            )
+            return None
+
+        if day is not None and day <= career.basd:
+            report.fail(
+                f"{option} {day} is not after [TSP] basd {career.basd}, so there "
+                "is no service to retire from."
+            )
+            return None
 
     tables = load_tables(career=career, report=report, root=root)
     percent: float | None = tsp_percent(report=report)
@@ -779,6 +816,223 @@ def setup(
         return None
 
     return settings, career, tables, percent
+
+
+@dataclass(frozen=True)
+class Pricing:
+    """What every scenario is priced with, so each is one call."""
+
+    settings: RetirementSettings
+    pay_for: Callable[[str, dt.date], float | None]
+    table_year: int
+    today: dt.date
+    #: Member plus agency TSP percentage, 0 when no TSP account counts.
+    percent: float = 0.0
+
+    def pension(self, career: Career) -> Pension:
+        """
+        The regular pension a career ending on its retire_on would earn.
+        :param career: The career, ending when the scenario does
+        :return: The projection
+        :rtype: Pension
+        """
+
+        return project_pension(
+            plan=self.settings.plan,
+            retire_on=career.retire_on,
+            basd=career.basd,
+            current_grade=career.grade,
+            promotions=career.promotions,
+            pay_for=self.pay_for,
+            table_year=self.table_year,
+            raise_percent=self.settings.raise_percent,
+        )
+
+    def balance(self, start: float, career: Career) -> tuple[float, list[dt.date]]:
+        """
+        The portfolio on a career's retire_on, contributing until then.
+        :param start: Today's total
+        :param career: The career, ending when the scenario does
+        :return: (the balance, months whose TSP deposit could not be priced)
+        :rtype: tuple[float, list[dt.date]]
+        """
+
+        paid = Contributions.scheduled(
+            retire_on=career.retire_on,
+            career=career,
+            settings=self.settings,
+            pay_for=self.pay_for,
+            table_year=self.table_year,
+            today=self.today,
+            percent=self.percent,
+        )
+        balance: float = project_balance(
+            start=start,
+            months=working_months(today=self.today, retire_on=career.retire_on),
+            annual_return=self.settings.return_percent,
+            monthly_contribution=paid,
+        )
+        return balance, paid.unpriced
+
+
+def describe_medical(
+    career: Career, regular: Pension, start: float, pricing: Pricing, report: Report
+) -> None:
+    """
+    Print the medical retirement beside the regular one.
+
+    The two end on different dates, so each is shown on its own date first,
+    and then the medical path is carried to the regular date -- pension
+    already drawn, and the portfolio left to grow with nothing more paid in --
+    which is the comparison a decision actually turns on.
+    :param career: The checked career, with its medical date
+    :param regular: The regular projection, to compare against
+    :param start: Today's portfolio total
+    :param pricing: What every scenario is priced with
+    :param report: Where the lines go
+    """
+
+    medical: Career | None = career.medical
+    rating: float | None = pricing.settings.disability_percent
+
+    if medical is None or rating is None:
+        return
+
+    describe_history(career=medical, today=pricing.today, report=report)
+    pension: MedicalPension = medical_pension(
+        longevity=pricing.pension(career=medical),
+        rating=rating,
+        tdrl=pricing.settings.tdrl,
+    )
+    on: dt.date = medical.retire_on
+
+    for month in pension.longevity.unpriced:
+        report.say(
+            mark="!",
+            text=f"No published rate for the grade held in {month:%Y-%m}; "
+            "left out of the medical High-3 rather than counted as zero.",
+        )
+
+    report.say(
+        mark="*",
+        text=(
+            f"Medical retirement on {on}, {rating:g}% DoD rating"
+            f"{' on the TDRL' if pension.tdrl else ''}: greater of "
+            f"{pension.longevity.multiplier:g}% x "
+            f"{pension.longevity.years_of_service:.2f} years "
+            f"({pension.service_percent:.2f}%) or the rating capped at 75%. "
+            f"{pension.percent:.2f}% of High-3 "
+            f"${pension.longevity.high_three:,.2f}/mo, set by {pension.basis}."
+        ),
+    )
+
+    if not pension.eligible:
+        report.fail(
+            f"A {rating:g}% rating with {pension.longevity.years_of_service:.2f} "
+            "years is separation with severance pay, not retirement: that takes "
+            "a 30% rating or 20 years. Severance is not projected."
+        )
+        return
+
+    balance, unpriced = pricing.balance(start=start, career=medical)
+
+    if on > career.retire_on:
+        describe_unpriced(months=unpriced, report=report)
+
+    report.say(
+        mark="+",
+        text=(
+            f"Medical pension from {on}: ${pension.monthly:,.2f}/mo, "
+            f"${pension.monthly * 12:,.2f}/yr (gross, nominal, before any VA offset)"
+        ),
+    )
+    report.say(
+        mark="+",
+        text=(
+            f"Medical: portfolio ${balance:,.2f} by {on}; together "
+            f"${pension.monthly * 12 + balance * WITHDRAWAL_PERCENT / 100:,.2f}/yr "
+            f"at a {WITHDRAWAL_PERCENT:g}% withdrawal"
+        ),
+    )
+    compare(
+        regular=regular,
+        medical=pension,
+        balance=balance,
+        pricing=pricing,
+        report=report,
+    )
+
+
+def compare(
+    regular: Pension,
+    medical: MedicalPension,
+    balance: float,
+    pricing: Pricing,
+    report: Report,
+) -> None:
+    """
+    The difference in pension, and where the medical path stands on the regular date.
+    :param regular: The regular projection
+    :param medical: The medical projection
+    :param balance: The medical path's portfolio on its own date
+    :param pricing: What every scenario is priced with
+    :param report: Where the lines go
+    """
+
+    if regular.eligible:
+        gap: float = (medical.monthly - regular.monthly) * 12
+        report.say(
+            mark="*",
+            text=(
+                f"Medical against regular: ${abs(gap):,.2f}/yr "
+                f"{'more' if gap >= 0 else 'less'} pension, starting "
+                f"{_months_apart(medical.longevity.retire_on, regular.retire_on)}."
+            ),
+        )
+
+    first: dt.date = medical.longevity.retire_on
+
+    if first >= regular.retire_on:
+        return
+
+    drawn: float = medical.monthly * completed_months(
+        start=first, end=regular.retire_on
+    )
+    # Both horizons are measured from today. Counting the second from the
+    # medical date would count that date's own month twice when it falls
+    # after the first.
+    grown_on: float = project_balance(
+        start=balance,
+        months=working_months(today=pricing.today, retire_on=regular.retire_on)
+        - working_months(today=pricing.today, retire_on=first),
+        annual_return=pricing.settings.return_percent,
+        monthly_contribution=lambda month: 0.0,
+    )
+    report.say(
+        mark="*",
+        text=(
+            f"By {regular.retire_on} the medical path has drawn ${drawn:,.2f} of "
+            f"pension, and its portfolio is ${grown_on:,.2f} with nothing paid "
+            f"in after {first}."
+        ),
+    )
+
+
+def _months_apart(first: dt.date, second: dt.date) -> str:
+    """
+    How much earlier or later one date is than another, in words.
+    :param first: The date described
+    :param second: The date it is compared with
+    :return: Such as "18 months earlier" or "the same month"
+    :rtype: str
+    """
+
+    months: int = (second.year - first.year) * 12 + second.month - first.month
+
+    if months == 0:
+        return "the same month"
+
+    return f"{abs(months)} months {'earlier' if months > 0 else 'later'}"
 
 
 def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) -> Report:
@@ -801,18 +1055,17 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
     pay_for, table_year = pricer(
         career=career, tables=tables, raise_percent=settings.raise_percent
     )
-
-    pension: Pension = project_pension(
-        plan=settings.plan,
-        retire_on=career.retire_on,
-        basd=career.basd,
-        current_grade=career.grade,
-        promotions=career.promotions,
-        pay_for=pay_for,
-        table_year=table_year,
-        raise_percent=settings.raise_percent,
+    pricing = Pricing(
+        settings=settings, pay_for=pay_for, table_year=table_year, today=today
     )
-    cuts: list[str] = pay_cuts(career=career, pay_for=pay_for, today=today)
+    pension: Pension = pricing.pension(career=career)
+    # Checked through the later of the two dates: a cut before a medical
+    # retirement that comes after the regular one breaks that High-3 too.
+    cuts: list[str] = pay_cuts(
+        career=dataclasses.replace(career, retire_on=career.last_day),
+        pay_for=pay_for,
+        today=today,
+    )
 
     if cuts:
         report.fail(
@@ -853,22 +1106,9 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
             "the projection. Run `stonksmith tsp -M tsp` to bring it current."
         )
 
-    paid = Contributions.scheduled(
-        retire_on=career.retire_on,
-        career=career,
-        settings=settings,
-        pay_for=pay_for,
-        table_year=table_year,
-        today=today,
-        percent=percent,
-    )
-    balance: float = project_balance(
-        start=start,
-        months=working_months(today=today, retire_on=career.retire_on),
-        annual_return=settings.return_percent,
-        monthly_contribution=paid,
-    )
-    describe_unpriced(months=paid.unpriced, report=report)
+    pricing = dataclasses.replace(pricing, percent=percent)
+    balance, unpriced = pricing.balance(start=start, career=career)
+    describe_unpriced(months=unpriced, report=report)
     drawn: float = balance * WITHDRAWAL_PERCENT / 100
 
     report.say(
@@ -887,6 +1127,9 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
             else f"Portfolio at a {WITHDRAWAL_PERCENT:g}% withdrawal: "
             f"${drawn:,.2f}/yr (a rule of thumb)"
         ),
+    )
+    describe_medical(
+        career=career, regular=pension, start=start, pricing=pricing, report=report
     )
     report.say(
         mark="*",
