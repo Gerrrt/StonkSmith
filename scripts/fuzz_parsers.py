@@ -20,6 +20,7 @@ tests/, all synthetic. Exit status is 1 when anything was found.
 
 import argparse
 import collections
+import dataclasses
 import json
 import math
 import random
@@ -247,6 +248,13 @@ def non_finite(value: Any) -> bool:
 
     if isinstance(value, list | tuple):
         return any(non_finite(v) for v in value)
+
+    # ally.holdings() returns Holding records, whose amounts are fields.
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return any(
+            non_finite(getattr(value, field.name))
+            for field in dataclasses.fields(value)
+        )
 
     return False
 

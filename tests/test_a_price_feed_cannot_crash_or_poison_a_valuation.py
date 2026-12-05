@@ -145,6 +145,21 @@ class PoisonedPriceTests(unittest.TestCase):
             with self.subTest(event=event), self.assertRaises(QuotesUnavailable):
                 dividend_events(payload=payload)
 
+    def test_a_falsy_but_malformed_field_is_refused(self) -> None:
+        # [], 0 and false are present and wrong. Read with `or {}`, they were
+        # "no dividends", and the refresh wrote that over a known figure.
+        for bad in ([], 0, False, "x"):
+            with self.subTest(events=bad), self.assertRaises(QuotesUnavailable):
+                dividend_events(payload=chart(events=bad))
+
+            with self.subTest(dividends=bad), self.assertRaises(QuotesUnavailable):
+                dividend_events(payload=chart(events={"dividends": bad}))
+
+    def test_absent_or_null_fields_are_still_nothing_paid(self) -> None:
+        for events in (None, {}, {"dividends": None}, {"dividends": {}}):
+            with self.subTest(events=events):
+                self.assertEqual(dividend_events(payload=chart(events=events)), {})
+
     def test_a_null_event_is_still_nothing_paid(self) -> None:
         payload = chart(events={"dividends": {str(STAMP): None}})
         self.assertEqual(dividend_events(payload=payload), {})

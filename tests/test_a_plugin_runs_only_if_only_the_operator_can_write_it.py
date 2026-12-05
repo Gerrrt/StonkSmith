@@ -119,6 +119,38 @@ class UnsafeToRunTests(unittest.TestCase):
         self.addCleanup(elsewhere.chmod, 0o700)
         self.assertIn(str(elsewhere), unsafe_to_run(path=link) or "")
 
+    def test_a_symlink_out_of_the_boundary_is_not(self) -> None:
+        # Outside the trusted root there is no chain to check up to: a
+        # world-writable directory anywhere above the target lets someone
+        # replace it between the check and the import.
+        inside = self.root / "home"
+        inside.mkdir(mode=0o700)
+        outside = self.root / "shared" / "slot"
+        outside.mkdir(parents=True, mode=0o700)
+        target = outside / "probe.py"
+        target.write_text("")
+        target.chmod(0o600)
+        link = inside / "probe.py"
+        link.symlink_to(target)
+
+        self.assertIn("outside", unsafe_to_run(path=link, boundary=inside) or "")
+
+    def test_a_symlink_within_the_boundary_is_checked_along_its_target(self) -> None:
+        shared = self.root / "shared"
+        slot = shared / "slot"
+        slot.mkdir(parents=True, mode=0o700)
+        target = slot / "probe.py"
+        target.write_text("")
+        target.chmod(0o600)
+        link = self.root / "probe.py"
+        link.symlink_to(target)
+
+        self.assertIsNone(unsafe_to_run(path=link, boundary=self.root))
+
+        shared.chmod(0o777)
+        self.addCleanup(shared.chmod, 0o700)
+        self.assertIn(str(shared), unsafe_to_run(path=link, boundary=self.root) or "")
+
     def test_a_writable_bytecode_cache_is_not(self) -> None:
         # importlib runs a matching .pyc in place of the source, so a cache
         # someone else can write is the same as a plugin they can write.

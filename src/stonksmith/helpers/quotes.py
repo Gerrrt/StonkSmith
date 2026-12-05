@@ -246,8 +246,10 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
     arrive as the same empty dict.
 
     ``events`` comes back **present and null** for symbols that have none, which
-    is why every step below is `or {}` rather than `.get(key, {})`. A default
-    only applies to a missing key, and the key is not missing.
+    is why null is mapped to ``{}`` explicitly rather than with ``.get(key,
+    {})``: a default only applies to a missing key, and the key is not missing.
+    Nor with ``or {}``, which would also read ``[]``, ``0`` or ``false`` -- a
+    payload gone wrong -- as a fund that paid nothing.
     :param payload: The chart response body, requested with events=div
     :return: {ex-date: amount per share}, empty when the fund paid nothing
     :rtype: dict[dt.date, float]
@@ -263,11 +265,20 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
     zone: dt.timezone = _zone(series=series, what="dividends")
     offset: int = int(zone.utcoffset(None).total_seconds())
 
-    events: Any = series.get(EVENTS) or {}
-    dividends: Any = events.get(DIVIDENDS) if isinstance(events, dict) else None
-    dividends = dividends or {}
+    # Null or absent is "paid nothing". Anything else that is not a mapping --
+    # [], 0, false included -- is the feed being wrong, and is refused rather
+    # than read with `or {}`: an empty result here is recorded as "paid
+    # nothing" over whatever figure the refresh already had.
+    events: Any = series.get(EVENTS)
+    events = {} if events is None else events
 
-    if not isinstance(events, dict) or not isinstance(dividends, dict):
+    if not isinstance(events, dict):
+        raise QuotesUnavailable("the price feed reported events in no known shape")
+
+    dividends: Any = events.get(DIVIDENDS)
+    dividends = {} if dividends is None else dividends
+
+    if not isinstance(dividends, dict):
         raise QuotesUnavailable("the price feed reported dividends in no known shape")
 
     paid: dict[dt.date, float] = {}

@@ -99,6 +99,19 @@ def _checked(path: Path, boundary: Path | None) -> list[Path]:
 
     candidates.append(resolved.parent)
 
+    # The target's own chain, when the boundary holds it -- unsafe_to_run()
+    # refuses a target outside it before getting here. A symlink to
+    # shared/slot/probe.py is only as safe as shared/, which someone else
+    # could otherwise use to swap slot/ out.
+    if boundary is not None:
+        root: Path = boundary.resolve()
+
+        for directory in resolved.parents:
+            candidates.append(directory)
+
+            if directory == root:
+                break
+
     for folder in {path.parent, resolved.parent}:
         cache: Path = folder / "__pycache__"
 
@@ -138,6 +151,11 @@ def unsafe_to_run(path: Path, boundary: Path | None = None) -> str | None:
         return None
 
     uid: int = getuid()
+
+    # A target outside the trusted root has no chain that ends anywhere
+    # trusted, so there is nothing to check it up to. Refused, not checked.
+    if boundary is not None and not path.resolve().is_relative_to(boundary.resolve()):
+        return f"{path} points outside {boundary}, to {path.resolve()}"
 
     for candidate in _checked(path=path, boundary=boundary):
         try:
