@@ -44,6 +44,26 @@ DEFAULT_DFAS_PAY_URL = (
 
 _config: configparser.ConfigParser | None = None
 
+#: Set by a command that promises not to write the config. The backfill still happens,
+#: in memory, so every getter sees the shipped defaults; only the write to the
+#: operator's file is held back.
+_writes_held: bool = False
+
+
+def hold_config_writes(held: bool = True) -> None:
+    """
+    Keep get_config() from writing backfilled options back to the file.
+
+    For the read-only commands. Their promise is that running them changes
+    nothing on disk, and the backfill was the one write a read of the config
+    could cause -- one that also rewrites the file through configparser, which
+    drops every comment the operator wrote in it.
+    :param held: True to hold writes, False to allow them again
+    """
+
+    global _writes_held
+    _writes_held = held
+
 
 def get_config() -> configparser.ConfigParser:
     """
@@ -89,7 +109,7 @@ def get_config() -> configparser.ConfigParser:
     # the thing that creates it. Until then the merge stays purely in memory --
     # and stays quiet, since announcing writes that will not happen is noise on
     # every fresh install and in every test.
-    if backfilled and user_cfg_path.exists():
+    if backfilled and user_cfg_path.exists() and not _writes_held:
         stonksmith_logger.highlight(
             msg=f"Adding missing option(s) to {user_cfg_path}: {', '.join(backfilled)}"
         )
