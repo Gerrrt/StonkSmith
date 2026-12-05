@@ -741,9 +741,12 @@ stored as **its own holding**, so "how much of this is a guess" is answerable
 from the database and the dashboard rather than only from a log line.
 
 Each of the two rows carries its own `Units As Of`: the anchored one is dated to
-the statement, the estimate to the last contribution it could price. They are
-different facts about different days, and before that column existed there was
-nowhere to say so.
+the statement, the estimate to the last posting before any month it could not
+price. They are different facts about different days, and before that column
+existed there was nowhere to say so. If June cannot be priced and July can, the
+estimate counts July but is dated May: the date promises that nothing before it
+is missing, which is what `stonksmithdb retirement` relies on when it starts
+future deposits from it.
 
 It is an estimate, and it is bounded in the same way the stale count was. It
 assumes contributions come out of basic pay alone — not special, incentive or

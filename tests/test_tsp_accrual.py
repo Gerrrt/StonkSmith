@@ -260,6 +260,39 @@ class AccrualReportTests(unittest.TestCase):
         # to today would claim it covers ground it does not.
         self.assertEqual(accrued_as_of, "2026-07-31")
 
+    def test_a_skipped_month_dates_the_estimate_before_the_gap(self) -> None:
+        # June cannot be priced; July can. Dating the estimate to July would
+        # tell the retirement projection that June's deposit is in the balance,
+        # and it would start future deposits after it -- counting June nowhere.
+        context = _context()
+
+        def no_june(
+            prices: dict, fund: str, day: dt.date
+        ) -> tuple[dt.date, float] | None:
+            return None if day == dt.date(2026, 6, 30) else price_on(prices, fund, day)
+
+        with patch("stonksmith.modules.tsp_module.price_on", side_effect=no_june):
+            accrued, accrued_as_of = self._accrue(
+                context=context, connection=_connection()
+            )
+
+        self.assertGreater(accrued, 0)
+        self.assertEqual(accrued_as_of, "2026-05-31")
+        self.assertIn("1 later month(s)", _said(context.log.highlight))
+
+    def test_a_skipped_first_month_dates_the_estimate_to_the_anchor(self) -> None:
+        context = _context()
+
+        def no_april(
+            prices: dict, fund: str, day: dt.date
+        ) -> tuple[dt.date, float] | None:
+            return None if day == dt.date(2026, 4, 30) else price_on(prices, fund, day)
+
+        with patch("stonksmith.modules.tsp_module.price_on", side_effect=no_april):
+            _, accrued_as_of = self._accrue(context=context, connection=_connection())
+
+        self.assertEqual(accrued_as_of, ANCHOR)
+
     def test_the_run_prints_its_working(self) -> None:
         # A lone "12.04 units" is unauditable. The same number beside the grade,
         # the band, the pay and the price can be checked against an LES.

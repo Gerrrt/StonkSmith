@@ -156,6 +156,47 @@ def accrue_units(
     return accruals, notes
 
 
+def complete_through(
+    context: Context, dates: list[dt.date], accruals: list[Accrual], start: str
+) -> str:
+    """
+    The last date up to which the estimate holds every contribution.
+
+    Not the last one it priced. A month that could not be priced is skipped
+    and the months after it still count, so dating the estimate to its last
+    accrual claims coverage across the hole: a reader of the stored date --
+    the retirement projection, which starts future deposits from it -- would
+    take the skipped deposit as already in the balance. Dated to the posting
+    before the first gap instead, or to the anchor itself when the very first
+    month is the one missing, the date stays a promise that nothing before it
+    is absent; the later months it also counts are said in words.
+    :param context: Logging
+    :param dates: Every posting date in the window, in order
+    :param accruals: The months that could be priced
+    :param start: The anchor's units_as_of, as written
+    :return: The date, as ISO text
+    :rtype: str
+    """
+
+    counted: set[dt.date] = {one.posted_on for one in accruals}
+    gap: dt.date | None = next((when for when in dates if when not in counted), None)
+
+    if gap is None:
+        return accruals[-1].posted_on.isoformat()
+
+    before: list[dt.date] = [when for when in dates if when < gap]
+    through: str = before[-1].isoformat() if before else start
+    later: int = sum(1 for one in accruals if one.posted_on > gap)
+    context.log.highlight(
+        msg=(
+            f"The estimate is dated {through}: the {gap} contribution is not in "
+            f"it, so it is complete only that far"
+            + (f", though it also counts {later} later month(s)." if later else ".")
+        )
+    )
+    return through
+
+
 def pdf_text(pages: Iterable[Any]) -> str:
     """
     Join a PDF's pages into one string, page by page.
@@ -695,10 +736,9 @@ class TspModule:
         :param fund: The fund the contributions buy into
         :param units_as_of: The date the anchoring unit count was true
         :param today: The run date
-        :return: Estimated units accrued and the date they run through -- the last
-            contribution that could be priced, not the run date, since a month that
-            could not be priced is not in the number. (0.0, "") when no estimate could
-            be made
+        :return: Estimated units accrued and the date they are complete through --
+            the posting before the first month that could not be priced, see
+            complete_through(). (0.0, "") when no estimate could be made
         """
 
         table: Any = getattr(connection, "pay_table", None)
@@ -803,10 +843,9 @@ class TspModule:
                 f"= {format_units(total)} estimated units"
             )
         )
-        # Dated to the last contribution it could price, not to the run. A month
-        # that was skipped is not in the number, so saying the estimate runs
-        # through today would date it past what it actually covers.
-        return total, accruals[-1].posted_on.isoformat()
+        return total, complete_through(
+            context=context, dates=dates, accruals=accruals, start=units_as_of
+        )
 
     @staticmethod
     def report(context: Context, units_as_of: str, source: str, today: dt.date) -> None:
@@ -894,8 +933,8 @@ class TspModule:
         :param value: The resulting mark, over both
         :param price_date: The date that price was published
         :param units_as_of: The date the anchoring unit count was true
-        :param accrued_as_of: The date the estimate runs through, which is the last
-            contribution it could price rather than the run date
+        :param accrued_as_of: The date the estimate is complete through, which is
+            the posting before any it could not price rather than the run date
         :return: False on a database contract violation
         """
 
@@ -920,8 +959,9 @@ class TspModule:
 
         if accrued:
             # Its own row, and its own date. The anchored count is true as of a
-            # statement; this one is true through the last contribution it could
-            # price, which is a different day and a different kind of number.
+            # statement; this one is complete through the posting before any it
+            # could not price, which is a different day and a different kind of
+            # number.
             # Now that units_as_of exists, both rows can say which -- where
             # before there was one column for two facts.
             holdings.append(

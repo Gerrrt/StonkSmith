@@ -570,8 +570,9 @@ def covered_through(portfolio: Portfolio, account_key: str) -> dt.date | None:
     Not the account's as-of date, which is the price date: a fresh price can
     sit on a unit count that is months behind, and an old price on one that
     is current. The holdings carry the real answer -- the anchored count's
-    units_as_of, and the estimated-contributions row's, which is the last
-    posting the accrual could price.
+    units_as_of, and the estimated-contributions row's, which the accrual
+    dates to the posting before the first month it could not price, so no
+    deposit before it is missing.
     :param portfolio: The workspace as read
     :param account_key: The account asked about
     :return: The newest units_as_of among its holdings, or None when none parses
