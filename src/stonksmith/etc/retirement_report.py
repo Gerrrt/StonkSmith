@@ -747,6 +747,20 @@ def setup(
     if career is None:
         return None
 
+    held: str = grade_on(current=career.grade, promotions=career.promotions, day=today)
+
+    if held != career.grade:
+        # The newest promotion dated by today wins over [TSP] rank, so a
+        # history that stops one grade short would price every month from
+        # here to retirement at the old grade -- High-3 and deposits both
+        # understated, with nothing on screen to say why.
+        report.fail(
+            f"[RETIREMENT] promotions puts you at {held} today, but [TSP] rank "
+            f"says {career.grade}. Add a {career.grade} line with its date of "
+            "rank, or correct whichever is wrong."
+        )
+        return None
+
     if career.retire_on <= today:
         report.fail(
             f"retire_on {career.retire_on} is not in the future; this projects "

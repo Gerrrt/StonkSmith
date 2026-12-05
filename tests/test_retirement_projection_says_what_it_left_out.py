@@ -397,8 +397,10 @@ class SetupHint(_Cached):
 
 
 class SoonAfterAPromotion(_Cached):
-    config_body = CAREER.replace("2030-06-01", "2028-06-01").replace(
-        "W3 | 2028-06-01", "W3 | 2026-06-01"
+    config_body = (
+        CAREER.replace("rank = W2", "rank = W3")
+        .replace("2030-06-01", "2028-06-01")
+        .replace("W3 | 2028-06-01", "W3 | 2026-06-01")
     )
 
     def test_a_past_window_on_an_unstated_grade_is_flagged(self) -> None:
@@ -601,6 +603,21 @@ class TspExcluded(_Cached):
         # The 500 manual account alone, at 0%: with the TSP's deposits
         # projected anyway it would end well above where it starts.
         self.assertIn("$500.00 today, $500.00 by", text)
+
+
+class HistoryShortOfTodaysRank(_Cached):
+    config_body = CAREER.replace("rank = W2", "rank = W3").replace(
+        "W3 | 2028-06-01", "W2 | 2022-06-01"
+    )
+
+    def test_a_history_that_stops_a_grade_short_fails(self) -> None:
+        report = self.run_report()
+
+        self.assertTrue(report.failed)
+        self.assertIn(
+            "puts you at W-2 today, but [TSP] rank says W-3", self.text(report)
+        )
+        self.assertNotIn("Pension from", self.text(report))
 
 
 if __name__ == "__main__":
