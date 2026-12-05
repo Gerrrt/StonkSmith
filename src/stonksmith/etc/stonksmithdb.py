@@ -615,6 +615,7 @@ class StonkSmithDBMenu(cmd.Cmd):
                 alerts=found,
                 sent=fresh if delivered else [],
                 today=today,
+                complete=not any(alert.kind == "unreadable" for alert in found),
             )
 
     def _list(

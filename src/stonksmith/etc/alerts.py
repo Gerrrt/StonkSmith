@@ -514,6 +514,7 @@ def remember(
     alerts: Iterable[Alert],
     sent: Iterable[Alert],
     today: dt.date,
+    complete: bool = True,
 ) -> None:
     """
     Record what was posted, and forget whatever is no longer true.
@@ -531,16 +532,24 @@ def remember(
     :param sent: The ones that actually reached a person today. A post that
         failed is not one of them, so it stays due and is tried again.
     :param today: The day being reported on
+    :param complete: Whether every database was read. When one was not, an
+        alert missing today may only be unevaluated rather than cleared, so
+        nothing is forgotten: forgetting it would repost it inside the window
+        the night the database opens again.
     """
 
     state: dict[str, dict[str, str]] = _read_state(path=path)
     posted: dict[str, str] = state.get(workspace, {})
     stamped: set[str] = {alert.key for alert in sent}
-    state[workspace] = {
-        alert.key: today.isoformat() if alert.key in stamped else posted[alert.key]
-        for alert in alerts
-        if alert.key in stamped or alert.key in posted
-    }
+    kept: dict[str, str] = {} if complete else dict(posted)
+    kept.update(
+        {
+            alert.key: today.isoformat() if alert.key in stamped else posted[alert.key]
+            for alert in alerts
+            if alert.key in stamped or alert.key in posted
+        }
+    )
+    state[workspace] = kept
 
     # Written beside the file and renamed over it, so a reader never sees half
     # a file: a torn one reads as nothing posted, which reposts everything.

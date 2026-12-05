@@ -472,6 +472,25 @@ class PostOnceTests(unittest.TestCase):
             {"still": "2026-12-01"},
         )
 
+    def test_an_incomplete_read_forgets_nothing(self) -> None:
+        # With a database unreadable, an alert missing today was not evaluated
+        # rather than cleared. Forgetting it reposts it inside the window the
+        # night that database opens again.
+        self.path.write_text(json.dumps({"default": {"stale:tsp:T-1": "2026-12-01"}}))
+        alerts.remember(
+            path=self.path,
+            workspace="default",
+            alerts=[alert("unreadable:tsp")],
+            sent=[alert("unreadable:tsp")],
+            today=TODAY,
+            complete=False,
+        )
+
+        self.assertEqual(
+            alerts.read_posted(path=self.path, workspace="default"),
+            {"stale:tsp:T-1": "2026-12-01", "unreadable:tsp": TODAY.isoformat()},
+        )
+
     def test_one_workspace_neither_holds_nor_clears_another(self) -> None:
         # The keys name no workspace -- move:portfolio:<date> is the same
         # string in both -- so a shared table let one portfolio's banner hold
