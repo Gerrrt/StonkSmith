@@ -44,7 +44,7 @@ DEFAULT_DFAS_PAY_URL = (
 
 _config: configparser.ConfigParser | None = None
 
-#: Set by a command that promises to write nothing. The backfill still happens,
+#: Set by a command that promises not to write the config. The backfill still happens,
 #: in memory, so every getter sees the shipped defaults; only the write to the
 #: operator's file is held back.
 _writes_held: bool = False

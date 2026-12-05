@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Gerrrt
 # Licensed under the MIT License
 
-"""`stonksmithdb stale` and `stonksmithdb retirement` leave the home exactly as found.
+"""`stonksmithdb stale` and `stonksmithdb retirement` leave a current home as found.
 
 Both are documented as reads, and both used to write. Starting the shell ran
 setup, wrote the workspace it had just read back to the config file, and let
@@ -12,7 +12,9 @@ file's timestamp and its lost comments said anything had happened.
 
 This runs both commands in a subprocess against an invented home with one
 backfillable option removed, and compares every file's bytes and modification
-time before and after.
+time before and after. The databases are current and 0600, as the demo writes
+them: a pending migration or a loose file mode is still fixed on open, by
+design -- see READ_ONLY_COMMANDS.
 """
 
 import datetime as dt

@@ -36,10 +36,12 @@ the two disagree.
 
 - **The manual broker fetches a year of closes, not a quarter**, so a unit count
   several months old still has a price for every deposit since.
-- **`stonksmithdb stale` and `stonksmithdb retirement` write nothing.** They
-  skip setup, and they no longer write the workspace or missing default
-  options back to the config file, which also dropped the operator's comments
-  in it. Every other command still tops the config up as before.
+- **`stonksmithdb stale` and `stonksmithdb retirement` leave the config file
+  alone.** They skip setup, and they no longer write the workspace or missing
+  default options back to the config, which also dropped the operator's
+  comments in it. Every other command still tops the config up as before.
+  Opening a database still applies a pending migration and tightens a file
+  looser than `0600`, as every reader does.
 
 ### Fixed
 

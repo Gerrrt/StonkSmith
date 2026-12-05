@@ -356,8 +356,9 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         Config-driven: [RETIREMENT] says when and what grades, [TSP] says the
         grade and service date today, and the pay tables are the DFAS pages the
-        TSP broker already caches. No network, no login, and nothing written:
-        it is in READ_ONLY_COMMANDS, so not the config file either.
+        TSP broker already caches. No network, no login, no setup and no
+        config write: it is in READ_ONLY_COMMANDS. Opening the databases is
+        the one exception, as for every reader -- see READ_ONLY_COMMANDS.
 
         A projection, not a statement: every assumption it leans on is printed
         beside the number it produced.
@@ -1204,12 +1205,20 @@ class StonkSmithDBMenu(cmd.Cmd):
             db_instance.shutdown_db()
 
 
-#: Commands whose scripted form writes nothing at all: no setup, no config
-#: backfill, and not the workspace the shell's startup reads and would
+#: Commands whose scripted form runs no setup and writes nothing to the config:
+#: no backfill, and not the workspace the shell's startup reads and would
 #: otherwise write straight back. A read that rewrites the config is not a
 #: read -- configparser drops the operator's comments on the way -- and these
 #: are the commands meant to be safe to run against a home without a thought.
 #: `brief` is not one: it writes its report and advances its baseline.
+#:
+#: Not a promise about the databases. Opening one still applies a pending
+#: schema migration and tightens a file looser than 0600, as every reader
+#: does: read_databases() explains why a read path that cannot see the oldest
+#: data is the worse trade, and a portfolio database left world-readable
+#: because the command was "only reading" would be the worse one again. Both
+#: are one-time and leave the data as it was; on a current, private workspace
+#: these commands change no file at all.
 READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement"})
 
 
