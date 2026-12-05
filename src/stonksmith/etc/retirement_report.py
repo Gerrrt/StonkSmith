@@ -802,6 +802,13 @@ def setup(
             )
             return None
 
+        if day is not None and day <= career.basd:
+            report.fail(
+                f"{option} {day} is not after [TSP] basd {career.basd}, so there "
+                "is no service to retire from."
+            )
+            return None
+
     tables = load_tables(career=career, report=report, root=root)
     percent: float | None = tsp_percent(report=report)
 

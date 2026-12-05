@@ -439,6 +439,20 @@ class MedicalUnpricedMonths(UserConfigMixin, unittest.TestCase):
         )
 
 
+class MedicalDateBeforeService(_Cached):
+    config_body = CAREER.replace("basd = 2008-06-01", "basd = 2030-01-01") + (
+        "disability_percent = 60\nmedical_retire_on = 2029-01-01\n"
+    )
+
+    def test_a_date_before_the_basd_is_refused_not_paid(self) -> None:
+        report = self.report()
+        text = "\n".join(report.lines)
+
+        self.assertTrue(report.failed)
+        self.assertIn("is not after [TSP] basd 2030-01-01", text)
+        self.assertNotIn("Medical pension from", text)
+
+
 class TdrlSettings(UserConfigMixin, unittest.TestCase):
     config_body = (
         "[RETIREMENT]\nretire_on = 2030-06-01\ndisability_percent = 30%\n"
