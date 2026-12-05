@@ -311,6 +311,17 @@ class WhatCannotBeSummedIsCounted(unittest.TestCase):
         self.assertIn("1 account report $1,234.56 with no breakdown", lines)
         self.assertNotIn("run a broker first", lines)
 
+    def test_the_balance_only_figure_is_their_own_subtotal(self) -> None:
+        # The second account's only position has no value, so it holds $200 of
+        # the total and is not balance-only.
+        portfolio = Portfolio(
+            accounts=(account(100.0, name="529 Plan"), account(200.0)),
+            holdings=(held("VTI", None),),
+        )
+        lines = "\n".join(report(audit(portfolio)))
+
+        self.assertIn("1 account report $100.00 with no breakdown", lines)
+
     def test_nothing_left_to_audit_still_says_why(self) -> None:
         portfolio = Portfolio(
             holdings=(held("XIC", 1000.0, currency="CAD"),),

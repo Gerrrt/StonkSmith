@@ -151,6 +151,10 @@ class Audit:
     #: Accounts in the audited currency with a value and no position at all --
     #: a pre-aggregated 529, say. Their money is in ``total`` only.
     balance_only: int = 0
+
+    #: What those accounts report between them -- their own subtotal, not
+    #: ``total``, which also carries accounts whose positions were read.
+    balance_only_value: float = 0.0
     target_sum: float | None = None
     unreadable: tuple[str, ...] = field(default_factory=tuple)
 
@@ -338,6 +342,13 @@ def build_audit(
     positioned: set[tuple[str, str]] = {
         (row.broker, row.account_key) for row in portfolio.holdings
     }
+    unbroken: list[float] = [
+        row.value
+        for row in portfolio.accounts
+        if row.currency == currency
+        and row.value
+        and (row.broker, row.account_key) not in positioned
+    ]
     priced: list[Holding] = [held for held in holdings if held.ratio is not None]
 
     return Audit(
@@ -357,13 +368,8 @@ def build_audit(
                 if row.currency == currency
             )
         ),
-        balance_only=sum(
-            1
-            for row in portfolio.accounts
-            if row.currency == currency
-            and row.value
-            and (row.broker, row.account_key) not in positioned
-        ),
+        balance_only=len(unbroken),
+        balance_only_value=sum(unbroken),
         holdings=tuple(holdings),
         # No baseline: the audit is a snapshot, and the drift it reports is
         # against the targets rather than against an earlier morning.
@@ -622,7 +628,7 @@ def _empty_line(audit: Audit) -> str:
         return (
             f"[-] No positions to audit: {audit.balance_only} account"
             f"{'s' if audit.balance_only != 1 else ''} report "
-            f"{_money(audit.total)} with no breakdown into funds."
+            f"{_money(audit.balance_only_value)} with no breakdown into funds."
         )
 
     if audit.skipped or audit.unreadable:
