@@ -69,7 +69,12 @@ class StonkSmithDBMenu(cmd.Cmd):
         "    exit              quit\n"
     )
 
-    def __init__(self, config_file_path: Path, resume_last_broker: bool = True) -> None:
+    def __init__(
+        self,
+        config_file_path: Path,
+        resume_last_broker: bool = True,
+        read_only: bool = False,
+    ) -> None:
         """
         Initialize STONKSMITHDB menu
 
@@ -79,9 +84,13 @@ class StonkSmithDBMenu(cmd.Cmd):
             scripted form: entering a broker runs that broker's sub-shell, so a
             `stonksmithdb sheet` would sit at a sub-prompt instead of touching
             the sheet.
+        :param read_only: Write nothing to the config file. Set for the
+            commands in READ_ONLY_COMMANDS, whose startup would otherwise
+            write the workspace it just read straight back.
         """
 
         super().__init__()
+        self.read_only: bool = read_only
         self.config_path = Path(config_file_path)
         self.config = configparser.ConfigParser()
         self.config.read(filenames=self.config_path)
@@ -347,9 +356,8 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         Config-driven: [RETIREMENT] says when and what grades, [TSP] says the
         grade and service date today, and the pay tables are the DFAS pages the
-        TSP broker already caches. No network, no login, and nothing written to
-        a database; like every command, the shell's own startup may still
-        backfill missing keys into the config file.
+        TSP broker already caches. No network, no login, and nothing written:
+        it is in READ_ONLY_COMMANDS, so not the config file either.
 
         A projection, not a statement: every assumption it leans on is printed
         beside the number it produced.
@@ -1062,6 +1070,9 @@ class StonkSmithDBMenu(cmd.Cmd):
         Create config file
         """
 
+        if self.read_only:
+            return
+
         with self.config_path.open(mode="w") as configfile:
             self.config.write(fp=configfile)
 
@@ -1193,6 +1204,15 @@ class StonkSmithDBMenu(cmd.Cmd):
             db_instance.shutdown_db()
 
 
+#: Commands whose scripted form writes nothing at all: no setup, no config
+#: backfill, and not the workspace the shell's startup reads and would
+#: otherwise write straight back. A read that rewrites the config is not a
+#: read -- configparser drops the operator's comments on the way -- and these
+#: are the commands meant to be safe to run against a home without a thought.
+#: `brief` is not one: it writes its report and advances its baseline.
+READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement"})
+
+
 def initialize_db(logger: StonkSmithAdapter) -> None:
     """
     Initialize the database
@@ -1235,16 +1255,9 @@ def main() -> None:
     # is responsible for making sure the tool is set up before it reads config.
     # Imported here, not at module scope: tool_setup imports initialize_db from
     # this module, so a top-level import would be circular.
+    from stonksmith.etc.config import hold_config_writes
     from stonksmith.etc.logger import stonksmith_logger
     from stonksmith.etc.tool_setup import setup_tool
-
-    setup_tool(logger=stonksmith_logger)
-
-    if not Path(config_path).exists():
-        print("[-] Unable to find config file")
-        # SystemExit with no argument is SystemExit(None), which Python maps to
-        # exit status 0 -- so this hard failure used to report success.
-        raise SystemExit(1)
 
     # Words after the command name run as one command and then exit, so
     # `stonksmithdb sheet` is a thing cron can call. Piping into the shell
@@ -1252,10 +1265,30 @@ def main() -> None:
     # command went, and a scheduled step that cannot fail is one that stops
     # working silently. This form reports.
     command: str = " ".join(argv[1:]).strip()
+    read_only: bool = bool(command) and command.split()[0] in READ_ONLY_COMMANDS
+
+    if read_only:
+        # Nothing to set up for a command that only reads: a home without a
+        # config has nothing for it to read, and is reported below.
+        hold_config_writes()
+
+    else:
+        setup_tool(logger=stonksmith_logger)
+
+    if not Path(config_path).exists():
+        print(
+            "[-] Unable to find config file"
+            + ("; run stonksmithdb once to set it up" if read_only else "")
+        )
+        # SystemExit with no argument is SystemExit(None), which Python maps to
+        # exit status 0 -- so this hard failure used to report success.
+        raise SystemExit(1)
 
     try:
         shell = StonkSmithDBMenu(
-            config_file_path=config_path, resume_last_broker=not command
+            config_file_path=config_path,
+            resume_last_broker=not command,
+            read_only=read_only,
         )
 
         if command:

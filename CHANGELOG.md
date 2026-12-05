@@ -36,6 +36,18 @@ the two disagree.
 
 - **The manual broker fetches a year of closes, not a quarter**, so a unit count
   several months old still has a price for every deposit since.
+- **`stonksmithdb stale` and `stonksmithdb retirement` write nothing.** They
+  skip setup, and they no longer write the workspace or missing default
+  options back to the config file, which also dropped the operator's comments
+  in it. Every other command still tops the config up as before.
+
+### Fixed
+
+- **A TSP month that cannot be priced no longer hides behind later ones.** The
+  estimated-contributions row is dated to the last posting before the gap, not
+  the last one priced, so `stonksmithdb retirement` refuses to project past a
+  missing deposit instead of leaving it out of both the balance and the
+  projection.
 
 ### Security
 
