@@ -620,5 +620,32 @@ class HistoryShortOfTodaysRank(_Cached):
         self.assertNotIn("Pension from", self.text(report))
 
 
+class NonFiniteBalance(_Cached):
+    config_body = CAREER
+
+    def test_an_infinite_balance_fails_rather_than_making_the_total_infinite(
+        self,
+    ) -> None:
+        portfolio = Portfolio(
+            accounts=(
+                *PORTFOLIO.accounts,
+                AccountRow(
+                    broker="manual",
+                    source="manual",
+                    account="Typo",
+                    account_key="z",
+                    value=float("inf"),
+                ),
+            ),
+            holdings=PORTFOLIO.holdings,
+        )
+
+        report = self.run_report(portfolio=portfolio)
+
+        self.assertTrue(report.failed)
+        self.assertIn("manual / Typo has a balance of inf", self.text(report))
+        self.assertIn("$1,500.00 today", self.text(report))
+
+
 if __name__ == "__main__":
     unittest.main()

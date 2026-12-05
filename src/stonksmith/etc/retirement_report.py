@@ -358,6 +358,9 @@ def retirement_portfolio(
         elif row.value is None:
             report.fail(f"{label} has no balance recorded; the total is short.")
 
+        elif not math.isfinite(row.value):
+            report.fail(f"{label} has a balance of {row.value}, which is not a number.")
+
         elif row.currency != "USD":
             report.fail(
                 f"{label} is in {row.currency}, which cannot be added to dollars "
