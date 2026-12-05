@@ -16,10 +16,12 @@ lands everything inside the directory it was given.
 import datetime as dt
 import io
 import re
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from config_isolation import UserConfigMixin
 from stonksmith.etc.demo import ACCOUNTS, HISTORY_DAYS, Career, main, seed_home
@@ -88,6 +90,36 @@ class TheDemo(UserConfigMixin, unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("did not build", captured.getvalue())
         self.assertEqual(sorted(p.name for p in real.iterdir()), ["stonksmith.conf"])
+
+    def test_a_home_the_demo_once_built_is_refused_once_replaced(self) -> None:
+        # Deleting the demo's state and setting StonkSmith up for real in the
+        # same place must take the demo's permission to delete it with it.
+        seed_home(home=self.home, through=dt.date(2020, 1, 1))
+        shutil.rmtree(self.home / ".stonksmith")
+        real = self.home / ".stonksmith"
+        real.mkdir()
+        (real / "stonksmith.conf").write_text("[STONKSMITH]\nworkspace = default\n")
+        captured = io.StringIO()
+
+        with redirect_stdout(captured):
+            status = main(["--out", str(self.home)])
+
+        self.assertEqual(status, 1)
+        self.assertEqual(sorted(p.name for p in real.iterdir()), ["stonksmith.conf"])
+
+    def test_the_real_home_is_refused_even_when_marked(self) -> None:
+        seed_home(home=self.home, through=dt.date(2020, 1, 1))
+        captured = io.StringIO()
+
+        with (
+            mock.patch.object(Path, "home", return_value=self.home),
+            redirect_stdout(captured),
+        ):
+            status = main(["--out", str(self.home)])
+
+        self.assertEqual(status, 1)
+        self.assertIn("home directory", captured.getvalue())
+        self.assertTrue((self.home / ".stonksmith" / "stonksmith.conf").exists())
 
     def test_a_rerun_starts_its_own_directory_over(self) -> None:
         # A rerun on the same --out must not inherit the last run's state: a

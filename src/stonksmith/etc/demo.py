@@ -315,7 +315,9 @@ def seed_home(home: Path, through: dt.date) -> None:
         ),
         encoding="utf-8",
     )
-    (home / MARKER).write_text("Built by stonksmith-demo. Safe to delete.\n")
+    # Inside the state it vouches for, so replacing that state -- deleting it
+    # and setting StonkSmith up for real in the same place -- removes it too.
+    (root / MARKER).write_text("Built by stonksmith-demo. Safe to delete.\n")
     config.chmod(0o600)
 
     # The retirement projection prices High-3 from the DFAS page the TSP broker
@@ -395,7 +397,17 @@ def main(argv: list[str] | None = None) -> int:
         asked.out or Path(tempfile.mkdtemp(prefix="stonksmith-demo-"))
     ).resolve()
     built: Path = home / ".stonksmith"
-    if built.exists() and not (home / MARKER).exists():
+    if home == Path.home().resolve():
+        # The real home, marked or not. Whatever the demo once built here, this
+        # is where the operator's own workspace lives, and a rerun deletes the
+        # .stonksmith it finds.
+        print(
+            f"[-] {home} is your home directory. Pick an empty directory, "
+            "or leave --out off for a temporary one."
+        )
+        return 1
+
+    if built.exists() and not (built / MARKER).exists():
         # Someone's real StonkSmith home -- `--out ~` is one keystroke away.
         # Seeding would add invented accounts beside real ones and every
         # command would then render both, under a banner calling it invented.
@@ -458,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Name only what the demo wrote: --out may be a directory holding other
     # things, so "delete the directory" is not ours to say.
-    leftovers: str = str(home) if asked.out is None else f"{built} and {home / MARKER}"
+    leftovers: str = str(home) if asked.out is None else str(built)
     print(f"[*] Everything above is invented. Delete {leftovers} when done.")
     return 0 if not any(steps) else 1
 
