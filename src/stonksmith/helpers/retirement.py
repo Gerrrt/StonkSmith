@@ -325,9 +325,7 @@ def project_pension(
             continue
 
         priced.append(
-            grown(
-                pay=rate, table_year=table_year, day=month, raise_percent=raise_percent
-            )
+            grown(pay=rate, table_year=table_year, day=day, raise_percent=raise_percent)
         )
 
     return Pension(

@@ -182,6 +182,23 @@ class MedicalFormulaTests(unittest.TestCase):
             medical_pension(longevity=pension, rating=60, tdrl=False).monthly, 3000.0
         )
 
+    def test_a_month_priced_from_the_basd_is_grown_to_the_basd_year(self) -> None:
+        basd = dt.date(2027, 1, 1)
+        pension = project_pension(
+            plan="brs",
+            retire_on=dt.date(2027, 1, 15),
+            basd=basd,
+            current_grade="W-1",
+            promotions=[],
+            pay_for=lambda grade, day: 5000.0 if day >= basd else None,
+            table_year=2026,
+            raise_percent=10.0,
+        )
+
+        # Looked up in January 2027, so grown one year from the 2026 table,
+        # not priced in 2027 and grown as if it were December 2026.
+        self.assertAlmostEqual(pension.high_three, 5500.0)
+
     def test_a_mid_month_basd_prices_the_first_month_from_the_basd(self) -> None:
         basd = dt.date(2025, 1, 15)
         priced: list[dt.date] = []
