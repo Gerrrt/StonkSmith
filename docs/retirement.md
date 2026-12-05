@@ -64,6 +64,10 @@ promotions =
     W3 | 2026-06-01
 ```
 
+A grade change that lowers basic pay, such as a W-4 commissioning as O-1E,
+fails the command. High-3 is taken as the final 36 months, which is only the
+highest 36 while pay never falls.
+
 The month-by-month pricing is the part a quick estimate gets wrong. A promotion
 18 months before retirement raises only the last 18 months of the window. If you
 price the whole pension at the final grade, you overstate it by the difference
@@ -95,7 +99,10 @@ calendar month from the current one to the month before retirement. The current
 month is counted whole, which credits a few days of growth the money has not
 had yet. Each month adds
 `[TSP] member_contribution` plus `agency_contribution` as a percentage of
-projected basic pay for the month being worked, plus `monthly_contribution`. A
+projected basic pay for the month being worked, plus `monthly_contribution`,
+posting on `[TSP] contribution_day` (the last day of the month when unset). A
+posting on or before today is already in the balance, as the TSP accrual
+counts it, so it is not added again. A
 contribution percentage that does not parse fails the command rather than
 counting as zero, and months with no published rate are named.
 

@@ -352,6 +352,7 @@ class Pricing(unittest.TestCase):
             table_year=2026,
             today=dt.date(2026, 12, 4),
             percent=10.0,
+            posts=frozenset({(2026, 12), (2027, 1)}),
         )
 
         # Month 0 is December, still a W-2; the promotion lands in month 1.
@@ -414,6 +415,81 @@ class Horizon(unittest.TestCase):
             working_months(today=dt.date(2026, 12, 4), retire_on=dt.date(2030, 6, 1)),
             42,
         )
+
+
+def settings() -> RetirementSettings:
+    return RetirementSettings(
+        plan="brs",
+        retire_on="2027-03-01",
+        promotions=(),
+        raise_percent=0.0,
+        return_percent=0.0,
+        monthly_contribution=0.0,
+    )
+
+
+class AlreadyPosted(UserConfigMixin, unittest.TestCase):
+    """A contribution that posted before today is in the starting balance."""
+
+    config_body = "[TSP]\ncontribution_day = 1\n"
+
+    def test_this_months_posting_on_the_first_is_not_added_again(self) -> None:
+        paid = Contributions.scheduled(
+            retire_on=dt.date(2027, 3, 1),
+            career=Pricing.career,
+            settings=settings(),
+            pay_for=lambda grade, day: 1000.0,
+            table_year=2026,
+            today=dt.date(2026, 12, 4),
+            percent=10.0,
+        )
+
+        # December posted on the 1st, three days before the balance was read.
+        # January and February are still to come; March is retirement.
+        self.assertEqual(
+            [
+                paid(m)
+                for m in range(
+                    working_months(dt.date(2026, 12, 4), dt.date(2027, 3, 1))
+                )
+            ],
+            [0.0, 100.0, 100.0],
+        )
+
+
+class PostedAtMonthEnd(UserConfigMixin, unittest.TestCase):
+    """Unset, contributions post on the last day, so December's is still due."""
+
+    def test_this_months_end_of_month_posting_is_still_ahead(self) -> None:
+        paid = Contributions.scheduled(
+            retire_on=dt.date(2027, 3, 1),
+            career=Pricing.career,
+            settings=settings(),
+            pay_for=lambda grade, day: 1000.0,
+            table_year=2026,
+            today=dt.date(2026, 12, 4),
+            percent=10.0,
+        )
+
+        self.assertEqual([paid(m) for m in range(3)], [100.0, 100.0, 100.0])
+
+
+class PayCut(_Cached):
+    config_body = CAREER.replace("W3 | 2028-06-01", "O1E | 2028-06-01")
+
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.copy(
+            HERE / "dfas_basic_pay_co_fe.html",
+            self.root / "dfas-basic-pay-CO_FE-2026.html",
+        )
+
+    def test_a_grade_change_that_lowers_pay_is_refused(self) -> None:
+        report = self.run_report()
+
+        self.assertTrue(report.failed, self.text(report))
+        self.assertIn("Basic pay falls at W-2 to O-1E", self.text(report))
+        self.assertNotIn("Pension from", self.text(report))
 
 
 if __name__ == "__main__":

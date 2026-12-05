@@ -30,6 +30,7 @@ from stonksmith.etc.config import (
     get_config,
     get_retirement,
     get_tsp_basd,
+    get_tsp_contribution_day,
     get_tsp_contributions,
     get_tsp_rank,
 )
@@ -53,6 +54,7 @@ from stonksmith.helpers.retirement import (
     project_balance,
     project_pension,
 )
+from stonksmith.helpers.schedule import posting_dates
 
 #: The withdrawal rate the summary line uses to put a portfolio in the same
 #: units as a pension. A rule of thumb, labelled as one wherever it is printed.
@@ -383,20 +385,51 @@ class Contributions:
     table_year: int
     today: dt.date
     percent: float
+    #: (year, month) of every posting still to come. A posting on or before
+    #: today is already in the balance the projection starts from -- the TSP
+    #: accrual counts it up to the run date -- so adding it again would
+    #: double it.
+    posts: frozenset[tuple[int, int]] = frozenset()
     unpriced: list[dt.date] = field(default_factory=list)
+
+    @classmethod
+    def scheduled(cls, retire_on: dt.date, **kwargs) -> Contributions:
+        """
+        Contributions posting on [TSP] contribution_day, after today and
+        before the retirement date.
+
+        posting_dates() is the same schedule the TSP accrual uses, so the two
+        agree on whether this month's contribution is already counted.
+        :param retire_on: The retirement date
+        :param kwargs: The other fields
+        :return: The schedule
+        :rtype: Contributions
+        """
+
+        dates: list[dt.date] = posting_dates(
+            start=kwargs["today"],
+            end=retire_on - dt.timedelta(days=1),
+            day=get_tsp_contribution_day(),
+        )
+        return cls(posts=frozenset((d.year, d.month) for d in dates), **kwargs)
 
     def __call__(self, month: int) -> float:
         """
         Contribution for the month that many months from today's.
 
-        Priced at the grade and band of the month being worked and added at
-        its end, which is when project_balance adds it.
+        Priced at the grade and band of the month being worked; nothing when
+        that month's posting is already in the starting balance or falls on or
+        after the retirement date.
         :param month: 0 for the current month
         :return: Dollars
         :rtype: float
         """
 
         day: dt.date = add_months(day=self.today.replace(day=1), months=month)
+
+        if (day.year, day.month) not in self.posts:
+            return 0.0
+
         tsp: float = 0.0
 
         if self.percent:
@@ -425,22 +458,60 @@ class Contributions:
 
 def working_months(today: dt.date, retire_on: dt.date) -> int:
     """
-    Months paid from the current one up to the month before retirement.
+    Calendar months from the current one through the last before retirement.
 
     Counted by calendar month rather than by completed anniversary months:
-    from 4 December to 1 June the member is paid for December through May,
-    which is six months, where completed months would say five and drop May's
-    contribution. Growth is applied the same whole-month way, which credits
-    the current month's growth in full -- a few days' return, stated in
-    docs/retirement.md rather than modelled.
+    from 4 December to 1 June that is December through May, six months, where
+    completed months would say five and drop May. A retirement date later in
+    its month adds that month too, since a posting can fall before it. Growth
+    is applied the same whole-month way, which credits the current month's
+    growth in full -- a few days' return, stated in docs/retirement.md rather
+    than modelled.
     :param today: The start of the projection
     :param retire_on: The retirement date
-    :return: The number of contribution months, never negative
+    :return: The number of months, never negative
     :rtype: int
     """
 
     months: int = (retire_on.year - today.year) * 12 + retire_on.month - today.month
-    return max(months, 0)
+    return max(months + (1 if retire_on.day > 1 else 0), 0)
+
+
+def pay_cuts(
+    career: Career, pay_for: Callable[[str, dt.date], float | None]
+) -> list[str]:
+    """
+    Grade changes before retirement that lower basic pay.
+
+    High-3 is taken as the final 36 months, which is the highest 36 only while
+    pay never falls. Raises are never negative and service bands only climb,
+    so the one way it can fall is a change of grade family -- a W-4 taking a
+    commission as O-1E is the real case. Such a career is refused rather than
+    averaged over its lower months.
+    :param career: The checked career
+    :param pay_for: (grade, day) to a rate, all on one base year
+    :return: One description per lowering change
+    :rtype: list[str]
+    """
+
+    cuts: list[str] = []
+
+    for step in sorted(career.promotions, key=lambda step: step.effective):
+        if step.effective >= career.retire_on:
+            continue
+
+        before: str = grade_on(
+            current=career.grade,
+            promotions=career.promotions,
+            day=step.effective - dt.timedelta(days=1),
+        )
+        old: float | None = pay_for(before, step.effective)
+        new: float | None = pay_for(step.grade, step.effective)
+
+        if old is not None and new is not None and new < old:
+            cuts.append(f"{before} to {step.grade} on {step.effective}")
+
+    return cuts
 
 
 def describe_history(career: Career, today: dt.date, report: Report) -> None:
@@ -611,13 +682,24 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
         table_year=table_year,
         raise_percent=settings.raise_percent,
     )
+    cuts: list[str] = pay_cuts(career=career, pay_for=pay_for)
+
+    if cuts:
+        report.fail(
+            f"Basic pay falls at {', '.join(cuts)}. High-3 here is the last 36 "
+            "months, which is only the highest 36 while pay never falls, so this "
+            "career is not projected rather than understated."
+        )
+        return report
+
     describe_history(career=career, today=today, report=report)
     describe_pension(pension=pension, report=report)
 
     start: float = retirement_portfolio(
         portfolio=portfolio, excluded=settings.exclude_accounts, report=report
     )
-    paid = Contributions(
+    paid = Contributions.scheduled(
+        retire_on=career.retire_on,
         career=career,
         settings=settings,
         pay_for=pay_for,
