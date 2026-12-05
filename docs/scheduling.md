@@ -427,15 +427,18 @@ A database that would not open is an alert too, and fails the run as it does for
 working.
 
 **Every rule is an existing answer, read again.** The portfolio move is the brief's
-`totals_by_date` over the carried series, so a night on which one broker ran is not a
-fall; drift is the brief's own `allocation_breakdown`; stale is `stale_accounts`. The
+carried series, summed over the accounts present on both dates, so neither a night on
+which one broker ran nor an account passing its thirty-day carry reads as a fall; drift
+is the brief's own `allocation_breakdown`, and is skipped while a database is unreadable,
+because a book missing a broker is not a book that drifted; stale is `stale_accounts`. The
 position rule uses price rather than value so a purchase is not reported as the fund
 jumping.
 
 **A standing alert is posted once, then held.** An alarm that fires more often than it
 has news is the one that gets muted, which is the failure this file opens with. So each
 alert has a key, what was posted is recorded per workspace in `~/.stonksmith/alerts.json` (owner-only;
-the keys name accounts), and a key still true on a later night stays quiet for
+the keys name accounts; written by rename, under a lock so two overlapping runs cannot
+both post), and a key still true on a later night stays quiet for
 `[ALERTS] repeat_days`, seven by default. A condition that clears is forgotten, so its
 return is news and posts again. The printed report lists everything that is true and
 marks what was held, so the log is complete even when the banner is not.

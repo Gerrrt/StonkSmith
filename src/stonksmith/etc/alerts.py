@@ -33,12 +33,15 @@ class names by default, and the printed line -- which goes to an owner-only log
 -- carries the dollar amounts and account names as well.
 """
 
+import contextlib
 import datetime as dt
 import json
+import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable
+import tempfile
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,8 +139,16 @@ def portfolio_move(
         return []
 
     before, latest = sorted(totals)[-2:]
-    prior: float = totals[before]
-    delta: float = totals[latest] - prior
+    was: dict[tuple[str, str], float] = _marks(rows=rows, on=before)
+    now: dict[tuple[str, str], float] = _marks(rows=rows, on=latest)
+    # Summed over the accounts present on both dates and no others. The series
+    # carries an account for thirty days and then drops it, and a new one joins
+    # at its first reading -- so the two dates' full totals can cover different
+    # accounts, and a broker going past its carry would read as the portfolio
+    # losing that broker's whole value overnight.
+    both: set[tuple[str, str]] = was.keys() & now.keys()
+    prior: float = sum(was[key] for key in both)
+    delta: float = sum(now[key] for key in both) - prior
 
     if not prior or abs(delta / prior) * 100 < threshold:
         return []
@@ -147,6 +158,8 @@ def portfolio_move(
     read: int = sum(1 for row in on if row.basis == OBSERVED)
     amount: str = f"{'+' if delta >= 0 else '-'}${abs(delta):,.2f}"
     basis: str = f"{read} of {len(on)} accounts read on {latest}"
+    left: int = len((was.keys() | now.keys()) - both)
+    basis += f"; {left} not on both dates and left out" if left else ""
 
     return [
         Alert(
@@ -160,6 +173,22 @@ def portfolio_move(
             ),
         )
     ]
+
+
+def _marks(rows: Iterable[NetWorthRow], on: str) -> dict[tuple[str, str], float]:
+    """
+    Every account's value on one date of the series, in dollars.
+    :param rows: The account series
+    :param on: The date
+    :return: (broker, account_key) to value
+    :rtype: dict[tuple[str, str], float]
+    """
+
+    return {
+        (row.broker, row.account_key): row.value
+        for row in rows
+        if row.date == on and row.value is not None and row.currency == "USD"
+    }
 
 
 def _latest_two_prices(
@@ -392,7 +421,11 @@ def evaluate(
         details=details,
     )
 
-    if settings.drift and allocation is not None:
+    # Not over a partial portfolio. A broker that would not open takes its
+    # holdings with it, and a balanced book missing its bond broker reads as
+    # all stock -- two drift alerts that are artefacts of the missing data,
+    # which the unreadable alert above already reports.
+    if settings.drift and allocation is not None and not portfolio.unreadable:
         classes, targets, band = allocation
         found += drift(
             holdings=portfolio.holdings, classes=classes, targets=targets, band=band
@@ -509,9 +542,50 @@ def remember(
         if alert.key in stamped or alert.key in posted
     }
 
-    path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
-    # Keys name accounts, which is the reason the databases are restricted.
+    # Written beside the file and renamed over it, so a reader never sees half
+    # a file: a torn one reads as nothing posted, which reposts everything.
+    # mkstemp creates it 0600, and keys name accounts, which is the reason the
+    # databases are restricted too.
+    handle, scratch = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
+        f.write(json.dumps(state, indent=2, sort_keys=True))
+
+    Path(scratch).replace(path)
     restrict(path=path)
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Generator[None]:
+    """
+    Hold an exclusive lock for one read-post-record cycle.
+
+    Two runs that overlap -- a kickstart while the nightly agent is still going
+    -- would otherwise both find the same alert due and both post it, and the
+    second save would overwrite the first. The lock is a separate file, owner
+    only, so the state file itself can still be replaced atomically. Where
+    there is no fcntl the cycle runs unlocked, on permissions.py's reasoning:
+    hardening the common case must not fail the uncommon one.
+    :param path: The state file the lock guards
+    :return: A context for the cycle
+    :rtype: Generator[None]
+    """
+
+    try:
+        import fcntl
+
+    except ImportError:  # pragma: no cover -- POSIX everywhere this runs
+        yield
+        return
+
+    fd: int = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+
+    finally:
+        os.close(fd)
 
 
 def body(alerts: list[Alert]) -> str:

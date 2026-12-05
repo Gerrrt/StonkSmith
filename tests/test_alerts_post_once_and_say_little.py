@@ -155,6 +155,31 @@ class PortfolioMoveTests(unittest.TestCase):
 
         self.assertIn("1 of 2 accounts read on 2026-12-04", found.detail)
 
+    def test_an_account_past_its_carry_is_not_a_fall(self) -> None:
+        # The series drops an account once its thirty-day carry runs out, so
+        # the two dates' full totals cover different accounts. Two unchanged
+        # $50,000 accounts read as "down 50%" until only the shared ones count.
+        series = [
+            mark("A", "2026-12-03", 50_000.0),
+            mark("B", "2026-12-03", 50_000.0, basis=CARRIED),
+            mark("A", "2026-12-04", 50_000.0),
+        ]
+
+        self.assertEqual(
+            alerts.portfolio_move(series=series, threshold=3.0, details=False), []
+        )
+
+    def test_a_new_account_is_not_a_rise(self) -> None:
+        series = [
+            mark("A", "2026-12-03", 50_000.0),
+            mark("A", "2026-12-04", 50_000.0),
+            mark("B", "2026-12-04", 50_000.0),
+        ]
+
+        self.assertEqual(
+            alerts.portfolio_move(series=series, threshold=3.0, details=False), []
+        )
+
 
 class PositionMoveTests(unittest.TestCase):
     def test_a_price_move_past_the_threshold_is_reported(self) -> None:
@@ -298,6 +323,19 @@ class StaleAndDriftTests(UserConfigMixin, unittest.TestCase):
 
         self.assertFalse(any(a.kind == "position" for a in sold))
         self.assertTrue(any(a.kind == "position" for a in held))
+
+    def test_no_drift_over_a_partial_portfolio(self) -> None:
+        # A broker that would not open takes its holdings with it, so what is
+        # left reads as all one class. The unreadable alert says why instead.
+        holdings = (position(price=1.0, scraped_at="x", units=1.0),)
+        found = alerts.evaluate(
+            portfolio=Portfolio(holdings=holdings, unreadable=(("bonds", "locked"),)),
+            settings=AlertSettings(),
+            today=TODAY,
+            allocation=({"VTI": "US Stock"}, {"US Stock": 50.0, "Bond": 50.0}, 5.0),
+        )
+
+        self.assertEqual([a.kind for a in found], ["unreadable"])
 
     def test_an_unreadable_database_is_an_alert(self) -> None:
         found = alerts.evaluate(
@@ -480,6 +518,37 @@ class PostOnceTests(unittest.TestCase):
 
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
 
+    def test_the_save_leaves_no_scratch_file(self) -> None:
+        # Written beside and renamed over, so the directory ends with the one
+        # file -- a half-written one would read as nothing posted.
+        alerts.remember(
+            path=self.path,
+            workspace="default",
+            alerts=[alert("a")],
+            sent=[alert("a")],
+            today=TODAY,
+        )
+
+        self.assertEqual(
+            sorted(p.name for p in self.path.parent.iterdir()), ["alerts.json"]
+        )
+
+    def test_the_lock_excludes_a_second_run(self) -> None:
+        import fcntl
+        import os
+
+        with alerts.locked(path=self.path):
+            lock = self.path.with_suffix(".lock")
+            self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o600)
+            other = os.open(lock, os.O_RDWR)
+            self.addCleanup(os.close, other)
+
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        # Released on the way out, so the next run gets it.
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_a_corrupt_state_file_holds_nothing(self) -> None:
         # The cost of reading it as empty is one repeat banner. The cost of the
         # opposite is silence.
@@ -656,6 +725,21 @@ class ShellTests(UserConfigMixin, MemoryKeyringMixin, unittest.TestCase):
         self.assertEqual(posting.call_count, 1)
         self.assertIn("1 alerts, 1 new", output)
 
+    def test_a_required_channel_that_is_missing_stamps_nothing(self) -> None:
+        # notify = macos and no osascript: printed, failed, and still due, so
+        # the banner it could not post goes out as soon as the channel returns.
+        self._write(broker="tsp", as_of="2026-01-31")
+
+        with patch(
+            "stonksmith.etc.config.get_alerts",
+            return_value=(AlertSettings(notify="macos"), []),
+        ):
+            failed, _, posting = self._run()
+
+        self.assertTrue(failed)
+        posting.assert_not_called()
+        self.assertEqual(alerts.read_posted(path=self.state, workspace="default"), {})
+
     def test_peek_records_nothing(self) -> None:
         self._write(broker="tsp", as_of="2026-01-31")
 
@@ -794,7 +878,9 @@ class StartupTests(unittest.TestCase):
                 self.assertEqual(self._changed_by(word), [])
 
     def test_a_real_run_writes_its_state_and_nothing_else(self) -> None:
-        self.assertEqual(self._changed_by(), [".stonksmith/alerts.json"])
+        self.assertEqual(
+            self._changed_by(), [".stonksmith/alerts.json", ".stonksmith/alerts.lock"]
+        )
 
 
 class InsistOnMacTests(UserConfigMixin, unittest.TestCase):

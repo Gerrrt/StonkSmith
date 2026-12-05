@@ -574,8 +574,12 @@ class StonkSmithDBMenu(cmd.Cmd):
             print(f"[-] [ALERTS] {problem}.")
 
         binary: str | None = rules.channel(asked=settings.notify)
+        # Asked for a banner and unable to post one. Still printed below, but
+        # nothing is stamped as sent: a required channel that comes back should
+        # post what it missed straight away, not after repeat_days.
+        unpostable: bool = settings.notify == "macos" and binary is None
 
-        if settings.notify == "macos" and binary is None:
+        if unpostable:
             print("[-] notify = macos, and there is no osascript on this machine.")
             self.failed = True
 
@@ -585,10 +589,53 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         today: dt.date = dt.datetime.now(tz=dt.UTC).date()
         found: list[rules.Alert] = self._raised(settings=settings, today=today)
+
+        if "peek" in asked:
+            # Unlocked, because a lock is a file and a peek writes none.
+            self._list(found=found, settings=settings, today=today)
+            print("[*] Nothing posted or recorded: this was a peek.")
+            return
+
+        with rules.locked(path=alerts_path):
+            fresh: list[rules.Alert] = self._list(
+                found=found, settings=settings, today=today
+            )
+            # Stamped only once delivered. A post macOS refused is not one
+            # anybody saw, and recording it would hold it for repeat_days --
+            # silence bought with a failure.
+            delivered: bool = (
+                bool(fresh)
+                and not unpostable
+                and self._post(binary=binary, text=rules.body(alerts=fresh))
+            )
+
+            rules.remember(
+                path=alerts_path,
+                workspace=self.workspace,
+                alerts=found,
+                sent=fresh if delivered else [],
+                today=today,
+            )
+
+    def _list(
+        self, found: list[Alert], settings: AlertSettings, today: dt.date
+    ) -> list[Alert]:
+        """
+        Print every alert, mark the held ones, and return the ones that are news.
+        :param found: Everything true today
+        :param settings: The [ALERTS] thresholds
+        :param today: The day being reported on
+        :return: The alerts due to be posted
+        :rtype: list[Alert]
+        """
+
+        from stonksmith.etc import alerts as rules
+        from stonksmith.etc.paths import alerts_path
+
         posted: dict[str, str] = rules.read_posted(
             path=alerts_path, workspace=self.workspace
         )
-        fresh: list[rules.Alert] = rules.due(
+        fresh: list[Alert] = rules.due(
             alerts=found, posted=posted, today=today, repeat_days=settings.repeat_days
         )
 
@@ -600,24 +647,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         # silent is one nobody can tell ran.
         print(f"[*] {len(found)} alerts, {len(fresh)} new.")
 
-        if "peek" in asked:
-            print("[*] Nothing posted or recorded: this was a peek.")
-            return
-
-        # Stamped only once delivered. A post macOS refused is not one anybody
-        # saw, and recording it would hold it for repeat_days -- silence bought
-        # with a failure.
-        delivered: bool = bool(fresh) and self._post(
-            binary=binary, text=rules.body(alerts=fresh)
-        )
-
-        rules.remember(
-            path=alerts_path,
-            workspace=self.workspace,
-            alerts=found,
-            sent=fresh if delivered else [],
-            today=today,
-        )
+        return fresh
 
     def _raised(self, settings: AlertSettings, today: dt.date) -> list[Alert]:
         """
