@@ -27,6 +27,9 @@ DEFAULT_HOST_INFO_COLORS: tuple[str, ...] = ("green", "red", "yellow", "cyan")
 #: the date range parameters the site's own download form sends are ignored and
 #: the response is byte-identical without them, so the bare URL is what actually
 #: serves.
+#: The expense ratio, in percent, above which the audit names a fund.
+DEFAULT_FEE_FLAG: float = 0.25
+
 DEFAULT_TSP_PRICE_URL = "https://www.tsp.gov/data/fund-price-history.csv"
 
 #: Where DFAS publishes the military basic pay tables. The four grade families
@@ -855,6 +858,72 @@ def get_drift_band() -> float:
         return 5.0
 
     return band if math.isfinite(band) and band >= 0 else 5.0
+
+
+def get_index_tracking() -> dict[str, str]:
+    """
+    Which index each fund follows, so two tickers for one market are seen as one.
+
+    The audit's overlap check rests on this. FXAIX, SWPPX, VOO and the TSP C
+    Fund are four symbols and one S&P 500; every source reports them as
+    unrelated, and the asset-class table cannot tell them apart either, since
+    all four are "US Stock". Stated rather than looked up, for the reason the
+    asset classes are: no source this tool reads names a fund's benchmark, and
+    a guess from the fund's name would group a growth fund with its index.
+
+    How fine to cut it is the operator's call, and the label is only a group
+    name. "S&P 500" on FXAIX and VOO says those two are the same holding;
+    "US Stock Market" on VTI and SPYM as well says the operator counts the
+    large-cap overlap between them as the same money.
+
+    One "SYMBOL = Index" per line, split on the first "=", with keys kept in
+    the case they were typed -- the same shape and the same reasons as
+    ``[ALLOCATION] asset_classes``. A line without a separator is dropped.
+    :return: Symbol to index label, later duplicates winning
+    :rtype: dict[str, str]
+    """
+
+    raw: str = get_config().get(section="ALLOCATION", option="tracks", fallback="")
+    tracked: dict[str, str] = {}
+
+    for line in raw.splitlines():
+        symbol, sep, index = line.partition("=")
+
+        if not sep or not symbol.strip() or not index.strip():
+            continue
+
+        tracked[symbol.strip()] = index.strip()
+
+    return tracked
+
+
+def get_fee_flag() -> float:
+    """
+    The expense ratio above which the audit names a fund.
+
+    A percentage, read the way ``[FEES] expense_ratios`` is written: 0.25 for
+    twenty-five basis points. A quarter of a percent by default, which is
+    roughly ten times what a broad index fund charges now -- high enough that
+    every index fund passes, low enough that an actively managed fund or an
+    old share class does not. A threshold for *mentioning* a fund, never a
+    verdict on it: a 401k may offer nothing cheaper.
+
+    Anything unreadable, negative or not finite answers the default rather
+    than raising, on ``get_drift_band``'s reasoning: a typo here should cost a
+    setting, not the report.
+    :return: The threshold, as a percentage
+    :rtype: float
+    """
+
+    try:
+        flag: float = get_config().getfloat(
+            section="FEES", option="flag_above", fallback=DEFAULT_FEE_FLAG
+        )
+
+    except ValueError:
+        return DEFAULT_FEE_FLAG
+
+    return flag if math.isfinite(flag) and flag >= 0 else DEFAULT_FEE_FLAG
 
 
 def get_account_costs() -> tuple[dict[str, float], list[str]]:

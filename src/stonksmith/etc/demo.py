@@ -6,9 +6,9 @@ demo.py: The whole tool, run against a household that does not exist.
 
 ``uv run stonksmith-demo`` builds a throwaway home directory, fills a workspace
 with ninety days of invented accounts, and runs the read-only commands against
-it -- the morning brief, the freshness check and the retirement projection --
-so anyone can see what StonkSmith produces without a brokerage login, a Google
-account or a single real figure.
+it -- the morning brief, the freshness check, the allocation and fee audit
+and the retirement projection -- so anyone can see what StonkSmith produces
+without a brokerage login, a Google account or a single real figure.
 
 **Isolation is by HOME, not by flags.** Every path StonkSmith uses is named
 relative to the home directory at import time (etc.paths), so the demo sets
@@ -87,6 +87,9 @@ targets =
     US Stock = 60
     International Stock = 20
     Bond = 20
+tracks =
+    VTI = US Stock Market
+    SPYM = US Stock Market
 
 [BRIEF]
 open_browser = False
@@ -458,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
         run(home, "stonksmithdb brief --no-open", db, "brief", "--no-open"),
         run(home, "stonksmithdb stale", db, "stale"),
+        run(home, "stonksmithdb audit", db, "audit"),
     ]
 
     if (home / ".stonksmith" / PAY_PAGE).exists():

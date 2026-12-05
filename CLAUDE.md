@@ -6,7 +6,7 @@ misled someone while working here.
 
 ## The list-valued config options are multi-line, and `grep` reads them wrong
 
-Eleven options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
+Twelve options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
 indented continuation lines beneath a bare key:
 
 ```ini
@@ -48,6 +48,7 @@ type — read the annotation rather than assuming a list:
 | `[ACCOUNTS] colors` | `get_account_colors()` | `tuple[list[tuple[str, str]], list[str]]` |
 | `[ALLOCATION] asset_classes` | `get_asset_classes()` | `dict[str, str]` |
 | `[ALLOCATION] targets` | `get_allocation_targets()` | `tuple[dict[str, float], list[str]]` |
+| `[ALLOCATION] tracks` | `get_index_tracking()` | `dict[str, str]` |
 | `[FEES] expense_ratios` | `get_expense_ratios()` | `tuple[dict[str, float], list[str]]` |
 | `[MANUAL] accounts` | `get_manual_accounts()` | `tuple[list[ManualHolding], list[str]]` |
 | `[MANUAL] contributions` | `get_manual_contributions()` | `tuple[dict[str, ManualContribution], list[str]]` |
