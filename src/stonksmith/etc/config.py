@@ -1357,3 +1357,110 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
         ),
         problems,
     )
+
+
+#: What [ALERTS] notify accepts. Anything else is refused back to "auto" and
+#: reported, rather than read as "none": a typo that silently stopped every
+#: notification is exactly the muted alarm the section exists to prevent.
+ALERT_CHANNELS: frozenset[str] = frozenset({"auto", "macos", "none"})
+
+
+@dataclass(frozen=True, slots=True)
+class AlertSettings:
+    """
+    What [ALERTS] says, read and checked.
+
+    Thresholds only. Every figure an alert is measured against -- the targets,
+    the drift band, the series -- already lives somewhere else, and is read from
+    there rather than restated here.
+    """
+
+    #: Percent the portfolio total may move between readings; 0 disables.
+    portfolio_move: float = 3.0
+    #: Percent a position's price may move between snapshots; 0 disables.
+    position_move: float = 10.0
+    #: Days without a fresh As Of before an account is reported.
+    stale_days: int = 7
+    #: Whether to report asset classes outside the drift band.
+    drift: bool = True
+    #: Days a still-true alert stays quiet after it was posted; 0 never holds.
+    repeat_days: int = 7
+    #: "auto", "macos" or "none".
+    notify: str = "auto"
+    #: Whether a notification may carry dollar amounts and account names.
+    show_details: bool = False
+
+
+def get_alerts() -> tuple[AlertSettings, list[str]]:
+    """
+    The [ALERTS] thresholds, each one checked and defaulted on its own.
+
+    One bad value costs that value, not the section. A typo in one threshold
+    that switched off every alert would be the quietest failure this tool could
+    have, so each is refused back to its default and named, and the caller
+    prints the names.
+    :return: (the settings, the values that were refused)
+    :rtype: tuple[AlertSettings, list[str]]
+    """
+
+    config: configparser.ConfigParser = get_config()
+    default: AlertSettings = AlertSettings()
+    problems: list[str] = []
+
+    def text(option: str) -> str:
+        return config.get(section="ALERTS", option=option, fallback="").strip()
+
+    def number(option: str, fallback: float, high: float) -> float:
+        raw: str = text(option).rstrip("%")
+
+        if not raw:
+            return fallback
+
+        try:
+            value: float = float(raw)
+
+        except ValueError:
+            problems.append(f"{option} {raw!r} is not a number; using {fallback:g}")
+            return fallback
+
+        if not (math.isfinite(value) and 0.0 <= value <= high):
+            problems.append(
+                f"{option} {value:g} is outside 0 to {high:g}; using {fallback:g}"
+            )
+            return fallback
+
+        return value
+
+    def flag(option: str, fallback: bool) -> bool:
+        raw: str = text(option).lower()
+
+        if not raw:
+            return fallback
+
+        if raw in configparser.ConfigParser.BOOLEAN_STATES:
+            return configparser.ConfigParser.BOOLEAN_STATES[raw]
+
+        problems.append(f"{option} {raw!r} is not true or false; using {fallback}")
+        return fallback
+
+    notify: str = text("notify").lower() or default.notify
+
+    if notify not in ALERT_CHANNELS:
+        problems.append(
+            f"notify {notify!r} is not one of {', '.join(sorted(ALERT_CHANNELS))}; "
+            f"using {default.notify}"
+        )
+        notify = default.notify
+
+    return (
+        AlertSettings(
+            portfolio_move=number("portfolio_move", default.portfolio_move, 100.0),
+            position_move=number("position_move", default.position_move, 100.0),
+            stale_days=int(number("stale_days", default.stale_days, 3650.0)),
+            drift=flag("drift", default.drift),
+            repeat_days=int(number("repeat_days", default.repeat_days, 3650.0)),
+            notify=notify,
+            show_details=flag("show_details", default.show_details),
+        ),
+        problems,
+    )

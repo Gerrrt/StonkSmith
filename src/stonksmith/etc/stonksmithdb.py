@@ -7,7 +7,7 @@ import configparser
 import datetime as dt
 from pathlib import Path
 from sys import argv
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
@@ -18,6 +18,10 @@ from stonksmith.etc.logger import StonkSmithAdapter
 from stonksmith.etc.paths import config_path, workspace_dir, ws_path
 from stonksmith.etc.permissions import OWNER_ONLY_DIR, restrict_dir
 from stonksmith.loaders.brokerloader import BrokerInfo, BrokerLoader
+
+if TYPE_CHECKING:
+    from stonksmith.etc.alerts import Alert
+    from stonksmith.etc.config import AlertSettings
 
 #: Commands that only exist inside a broker's sub-shell. Typing one at the top
 #: level produced a bare "*** Unknown syntax" with no hint that a broker has to
@@ -63,6 +67,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         "    stale [days]      report accounts nothing has refreshed lately\n"
         "    brief [peek|--no-open]  what changed since the last brief\n"
         "    dividends         refresh what each holding pays per share\n"
+        "    alerts [peek|test]  notify about big moves, stale accounts, drift\n"
         "    vacuum            rebuild the databases so freed pages stop "
         "carrying\n"
         "    help              commands at this level\n"
@@ -553,6 +558,195 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         if opening:
             webbrowser.open(url=report.as_uri())
+
+    def do_alerts(self, line: str) -> None:
+        """
+        Post a notification when anything in the databases is worth one.
+
+        Reads the databases and nothing else, like `stale` and `brief`, then
+        applies the four rules in etc/alerts.py. What is posted is recorded so a
+        standing condition is posted once a window rather than every night --
+        which is why it writes a state file and is in STATE_ONLY_COMMANDS rather
+        than READ_ONLY_COMMANDS.
+
+        ``peek`` prints what would be posted and posts and records nothing.
+        ``test`` posts one fixed notification and reads no database, which is
+        the way to find out whether this machine and this agent can post at all
+        before a real alert depends on it.
+
+        Fails on what `sheet` and `stale` fail on -- a database that would not
+        open -- and on a notification that could not be posted. Not on an alert
+        firing: firing is the command working, and `stale` already pages.
+        :param line: "peek", "test", or empty
+        :return: None
+        """
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the config and the workspace.
+        from stonksmith.etc import alerts as rules
+        from stonksmith.etc.config import get_alerts
+        from stonksmith.etc.paths import alerts_path
+
+        asked: set[str] = set(line.split())
+        unknown: set[str] = asked - {"peek", "test"}
+
+        if unknown or len(asked) > 1:
+            # Refused rather than ignored: a misspelled "peek" that posted and
+            # recorded would hold the very alerts the caller wanted to look at.
+            print(f"[-] Not something alerts understands: {line.strip()}.")
+            self.failed = True
+            return
+
+        settings, refused = get_alerts()
+
+        for problem in refused:
+            print(f"[-] [ALERTS] {problem}.")
+
+        binary: str | None = rules.channel(asked=settings.notify)
+        # Asked for a banner and unable to post one. Still printed below, but
+        # nothing is stamped as sent: a required channel that comes back should
+        # post what it missed straight away, not after repeat_days.
+        unpostable: bool = settings.notify == "macos" and binary is None
+
+        if unpostable:
+            print("[-] notify = macos, and there is no osascript on this machine.")
+            self.failed = True
+
+        if "test" in asked:
+            self._post(binary=binary, text="Test notification: alerts can reach you.")
+            return
+
+        today: dt.date = dt.datetime.now(tz=dt.UTC).date()
+        found: list[rules.Alert] = self._raised(settings=settings, today=today)
+
+        if "peek" in asked:
+            # Unlocked, because a lock is a file and a peek writes none.
+            self._list(found=found, settings=settings, today=today)
+            print("[*] Nothing posted or recorded: this was a peek.")
+            return
+
+        with rules.locked(path=alerts_path):
+            fresh: list[rules.Alert] = self._list(
+                found=found, settings=settings, today=today
+            )
+            # Stamped only once delivered. A post macOS refused is not one
+            # anybody saw, and recording it would hold it for repeat_days --
+            # silence bought with a failure.
+            delivered: bool = (
+                bool(fresh)
+                and not unpostable
+                and self._post(binary=binary, text=rules.body(alerts=fresh))
+            )
+
+            rules.remember(
+                path=alerts_path,
+                workspace=self.workspace,
+                alerts=found,
+                sent=fresh if delivered else [],
+                today=today,
+                complete=not any(alert.kind == "unreadable" for alert in found),
+            )
+
+    def _list(
+        self, found: list[Alert], settings: AlertSettings, today: dt.date
+    ) -> list[Alert]:
+        """
+        Print every alert, mark the held ones, and return the ones that are news.
+        :param found: Everything true today
+        :param settings: The [ALERTS] thresholds
+        :param today: The day being reported on
+        :return: The alerts due to be posted
+        :rtype: list[Alert]
+        """
+
+        from stonksmith.etc import alerts as rules
+        from stonksmith.etc.paths import alerts_path
+
+        posted: dict[str, str] = rules.read_posted(
+            path=alerts_path, workspace=self.workspace
+        )
+        fresh: list[Alert] = rules.due(
+            alerts=found, posted=posted, today=today, repeat_days=settings.repeat_days
+        )
+
+        for alert in found:
+            held: str = "" if alert in fresh else " (posted already; held)"
+            print(f"[-] {alert.detail}{held}")
+
+        # Printed either way, for do_stale's reason: a check whose success is
+        # silent is one nobody can tell ran.
+        print(f"[*] {len(found)} alerts, {len(fresh)} new.")
+
+        return fresh
+
+    def _raised(self, settings: AlertSettings, today: dt.date) -> list[Alert]:
+        """
+        Everything the workspace raises, before any is held.
+
+        Split out of ``do_alerts`` to keep it under the complexity ceiling.
+        :param settings: The [ALERTS] thresholds
+        :param today: The day being reported on
+        :return: The alerts
+        :rtype: list[Alert]
+        """
+
+        from stonksmith.etc.alerts import evaluate
+        from stonksmith.etc.config import (
+            get_allocation_targets,
+            get_asset_classes,
+            get_drift_band,
+        )
+        from stonksmith.etc.portfolio import Portfolio, read_workspace
+
+        # with_history, for the position rule: a price move is two snapshots.
+        portfolio: Portfolio = read_workspace(
+            workspace=self.workspace, with_history=True
+        )
+
+        if portfolio.unreadable:
+            self.failed = True
+
+        targets, refused = get_allocation_targets()
+
+        for line in refused:
+            # Said rather than dropped: a refused target is a class the drift
+            # rule silently stops watching, the quietest way for it to fail.
+            print(f"[-] [ALLOCATION] targets line not used: {line}.")
+
+        return evaluate(
+            portfolio=portfolio,
+            settings=settings,
+            today=today,
+            allocation=(get_asset_classes(), targets, get_drift_band()),
+        )
+
+    def _post(self, binary: str | None, text: str) -> bool:
+        """
+        Post a notification where there is a channel, and say what happened.
+
+        With no channel the printed line is the delivery: it is what the run
+        log and a cron mail carry, and it went out.
+        :param binary: The osascript path, or None to only print
+        :param text: The body
+        :return: True when it was delivered, by banner or by print
+        :rtype: bool
+        """
+
+        from stonksmith.etc.alerts import post
+
+        if binary is None:
+            print(f"[*] Not posted (no notification channel): {text}")
+            return True
+
+        problem: str | None = post(binary=binary, text=text)
+
+        if problem:
+            print(f"[-] Could not post a notification: {problem}")
+            self.failed = True
+            return False
+
+        print(f"[+] Posted: {text}")
+        return True
 
     def _prune_reports(self, keep: int) -> None:
         """
@@ -1250,6 +1444,13 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: these commands change no file at all.
 READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement", "audit"})
 
+#: Commands that start the way the read-only ones do -- no setup, no config
+#: write -- and keep a state file of their own. `alerts` records what it has
+#: posted so it does not post it again, and that file is the only thing it may
+#: write: `alerts peek` and `alerts test` write nothing at all. Kept apart from
+#: READ_ONLY_COMMANDS so that set goes on meaning "changes no file".
+STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts"})
+
 
 def initialize_db(logger: StonkSmithAdapter) -> None:
     """
@@ -1303,7 +1504,9 @@ def main() -> None:
     # command went, and a scheduled step that cannot fail is one that stops
     # working silently. This form reports.
     command: str = " ".join(argv[1:]).strip()
-    read_only: bool = bool(command) and command.split()[0] in READ_ONLY_COMMANDS
+    read_only: bool = bool(command) and command.split()[0] in (
+        READ_ONLY_COMMANDS | STATE_ONLY_COMMANDS
+    )
 
     if read_only:
         # Nothing to set up for a command that only reads: a home without a

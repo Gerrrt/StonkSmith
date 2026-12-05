@@ -204,6 +204,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
+57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
 ```
 
 **The `ally` line is `--from-prices`, which is a repriced stale unit count rather than a
@@ -227,7 +228,7 @@ fails takes its entry with it, through the `&&`. So a wrong path fails every ent
 same way and on the same first night as a wrong `PATH`, while looking nothing like it in
 the mail. From inside the checkout,
 `sed -i '' "/^[0-9]/ s|cd ~/StonkSmith|cd $PWD|" scripts/stonksmith.cron` rewrites all
-six; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
+eight; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
 only lines beginning with a minute — without it the command also rewrites the comment in
 that file which documents the command, and the instruction destroys itself the first time
 anybody follows it. Both of these are loud failures rather than quiet ones, which is the
@@ -307,10 +308,10 @@ missed job on wake, where cron simply skips it — on a laptop that is shut at
 is the agent and
 [`scripts/stonksmith-nightly.sh`](../scripts/stonksmith-nightly.sh) is what it
 runs; both carry their own install notes. Two things follow from being a script
-rather than six crontab lines: the steps run in sequence, so the sheet really
+rather than eight crontab lines: the steps run in sequence, so the sheet really
 does follow every broker and nothing can collide in the same second, and the
 script finds its own checkout instead of naming one. `tests/test_cron_artifact.py`
-holds it to the same six commands in the same order as the crontab.
+holds it to the same eight commands in the same order as the crontab.
 
 **Test it without waiting for the evening.** `launchctl kickstart -p
 gui/$(id -u)/com.stonksmith.nightly` runs it now, in the context it will really
@@ -386,7 +387,7 @@ genuinely report monthly. Zero is legal and means "must have reported today"; a 
 count is refused, because it puts the cutoff in the future and would call this morning's
 scrape stale.
 
-**It runs last, after the sheet**, for the reason the sheet runs last: it reports on what
+**It runs after the sheet**, for the reason the sheet runs last: it reports on what
 the databases hold at the moment it runs, and every entry above changes that.
 
 Three things it counts as stale, and the third is the one worth knowing about:
@@ -405,6 +406,69 @@ Three things it counts as stale, and the third is the one worth knowing about:
   is reported too rather than quietly trimmed: nothing trims it on the tab either, so
   accepting it here would have the panel call that account stale while this called it
   fresh, and the two agreeing is the point.
+
+### The alerts step is the one that reaches a person
+
+`stale` fails the run, and a failed run reaches whoever reads the exit status. On a
+laptop running a LaunchAgent that is usually nobody: the log is written and the
+night goes on. `stonksmithdb alerts` is the last entry because it is the one that
+reaches somebody who is not looking. It reads the same databases and posts one macOS
+notification when any of four things is true:
+
+| Rule | Fires when | Configured by |
+| --- | --- | --- |
+| Portfolio move | the total moved at least `portfolio_move`% between its two latest dates on the `Net Worth` axis | `[ALERTS] portfolio_move`, 3 |
+| Position move | one position's **price** moved at least `position_move`% between its two latest snapshots | `[ALERTS] position_move`, 10 |
+| Stale account | the same rule as `stale`, over `stale_days` | `[ALERTS] stale_days`, 7 |
+| Allocation drift | a targeted class sits more than the band from its target | `[ALLOCATION] targets` and `drift_band` |
+
+A database that would not open is an alert too, and fails the run as it does for
+`sheet` and `stale`. An alert firing does not fail the run: firing is the command
+working.
+
+**Every rule is an existing answer, read again.** The portfolio move is the brief's
+carried series, summed over the accounts present on both dates, so neither a night on
+which one broker ran nor an account passing its thirty-day carry reads as a fall; drift
+is the brief's own `allocation_breakdown`, and is skipped while a database is unreadable,
+because a book missing a broker is not a book that drifted; stale is `stale_accounts`. The
+position rule uses price rather than value so a purchase is not reported as the fund
+jumping.
+
+**A standing alert is posted once, then held.** An alarm that fires more often than it
+has news is the one that gets muted, which is the failure this file opens with. So each
+alert has a key, what was posted is recorded per workspace in `~/.stonksmith/alerts.json` (owner-only;
+the keys name accounts; written by rename, under a lock so two overlapping runs cannot
+both post), and a key still true on a later night stays quiet for
+`[ALERTS] repeat_days`, seven by default. A condition that clears is forgotten, so its
+return is news and posts again. The printed report lists everything that is true and
+marks what was held, so the log is complete even when the banner is not.
+
+**The banner says less than the log, on purpose.** A notification shows on the lock
+screen and stays in Notification Center for anybody at the machine. By default it
+carries percentages, tickers and class names; dollar amounts and account names, which
+can include a beneficiary's name, go only to the printed report.
+`[ALERTS] show_details = True` puts them in the banner as well.
+
+**The text never reaches AppleScript as code.** Account names and tickers are text a
+broker supplied, and the obvious way to post a notification, `osascript -e 'display
+notification "…"'`, splices that text into a string literal, where a quote ends the
+literal and whatever follows runs as AppleScript, `do shell script` included. The script
+here is fixed and takes the text as `argv`, with no shell between Python and `osascript`.
+`tests/test_alerts_post_once_and_say_little.py` posts a name with a quote in it and
+checks it arrived as an argument.
+
+Two more things worth knowing before the first night:
+
+- **`stonksmithdb alerts test` posts one fixed notification and reads nothing.** Run it
+  once by hand, and once through `launchctl kickstart` for the same reason the keychain
+  section gives: only the agent's own context can show the agent can post. macOS credits
+  `osascript` notifications to Script Editor, so if it says it posted and nothing appears,
+  allow notifications for Script Editor in System Settings, Notifications.
+- **`stonksmithdb alerts peek` prints what would be posted and records nothing**, so it
+  does not use up an alert you wanted to see again.
+
+Off a Mac, or with `notify = none`, it prints and posts nothing. `notify = macos` makes a
+missing `osascript` a failure rather than a quiet fallback.
 
 ### What the mail will look like
 
