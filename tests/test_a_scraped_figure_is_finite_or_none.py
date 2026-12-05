@@ -54,7 +54,7 @@ class NoGuessTests(unittest.TestCase):
     """Scientific notation is refused, not reassembled."""
 
     def test_an_exponent_is_not_read_as_digits(self) -> None:
-        for text in ("1e400", "$1e999", "1.5E+03", "2e-5"):
+        for text in ("1e400", "$1e999", "1.5E+03", "2e-5", "1.e400", "1,e5"):
             with self.subTest(text=text):
                 self.assertIsNone(to_amount(text))
 

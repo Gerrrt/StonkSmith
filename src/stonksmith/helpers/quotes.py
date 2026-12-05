@@ -145,11 +145,16 @@ def _is_number(value: Any) -> bool:
     :rtype: bool
     """
 
-    return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+
+    # JSON integers are unbounded, and isfinite() converts to float first: an
+    # integer too large for one raises OverflowError instead of answering.
+    try:
+        return math.isfinite(value)
+
+    except OverflowError:
+        return False
 
 
 def daily_closes(payload: str) -> dict[dt.date, float]:
@@ -268,7 +273,19 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
     paid: dict[dt.date, float] = {}
 
     for stamp, event in dividends.items():
-        amount: Any = event.get(AMOUNT) if isinstance(event, dict) else None
+        # Null is the feed's "nothing here", as it is for a close. Anything
+        # else that is not an event is refused: skipped, it would leave an
+        # empty result, which the dividend refresh records as "paid nothing"
+        # over the figure it already had.
+        if event is None:
+            continue
+
+        if not isinstance(event, dict):
+            raise QuotesUnavailable(
+                f"the price feed reported a dividend in no known shape ({event!r})"
+            )
+
+        amount: Any = event.get(AMOUNT)
 
         if amount is None:
             continue
@@ -293,7 +310,15 @@ def dividend_events(payload: str) -> dict[dt.date, float]:
         # Summed rather than assigned. Two distributions can share an ex-date --
         # an income distribution and a capital gain, most often in December --
         # and the last one winning would silently drop the other.
-        paid[when] = paid.get(when, 0.0) + float(amount)
+        total: float = paid.get(when, 0.0) + float(amount)
+
+        # Each amount is finite; their sum need not be.
+        if not math.isfinite(total):
+            raise QuotesUnavailable(
+                f"the price feed reported dividends on {when} that sum past a float"
+            )
+
+        paid[when] = total
 
     return paid
 

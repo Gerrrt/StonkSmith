@@ -47,7 +47,7 @@ TOKENS: tuple[str, ...] = (
 
 #: Leaves substituted into a good chart payload.
 ATOMS: tuple[Any, ...] = (
-    None, True, 0, -1, 1e308, float("nan"), float("inf"), 2**70, "", "x", "1",
+    None, True, 0, -1, 1e308, float("nan"), float("inf"), 2**70, 10**400, "", "x", "1",
     [], {}, [None], {"a": 1},
 )  # fmt: skip
 

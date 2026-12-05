@@ -126,6 +126,42 @@ class PoisonedPriceTests(unittest.TestCase):
             with self.subTest(amount=amount), self.assertRaises(QuotesUnavailable):
                 dividend_events(payload=payload)
 
+    def test_an_integer_too_large_for_a_float_is_refused(self) -> None:
+        # JSON integers are unbounded, and math.isfinite raises on one that
+        # will not fit in a float rather than answering.
+        payload = chart(indicators={"quote": [{"close": [10**400]}]})
+        with self.assertRaises(QuotesUnavailable):
+            daily_closes(payload=payload)
+
+        payload = chart(events={"dividends": {str(STAMP): {"amount": 10**400}}})
+        with self.assertRaises(QuotesUnavailable):
+            dividend_events(payload=payload)
+
+    def test_an_event_that_is_not_a_mapping_is_refused(self) -> None:
+        # Skipping it would return an empty result, which the dividend refresh
+        # records as "paid nothing" over the figure it already had.
+        for event in ([1], 1, "x"):
+            payload = chart(events={"dividends": {str(STAMP): event}})
+            with self.subTest(event=event), self.assertRaises(QuotesUnavailable):
+                dividend_events(payload=payload)
+
+    def test_a_null_event_is_still_nothing_paid(self) -> None:
+        payload = chart(events={"dividends": {str(STAMP): None}})
+        self.assertEqual(dividend_events(payload=payload), {})
+
+    def test_two_amounts_that_sum_past_a_float_are_refused(self) -> None:
+        # Each is finite; the per-day total is not. Same day, two stamps.
+        payload = chart(
+            events={
+                "dividends": {
+                    str(STAMP): {"amount": 1e308},
+                    str(STAMP + 60): {"amount": 1e308},
+                }
+            }
+        )
+        with self.assertRaises(QuotesUnavailable):
+            dividend_events(payload=payload)
+
 
 #: Leaves the replay below substitutes into a good payload.
 _ATOMS: tuple[Any, ...] = (

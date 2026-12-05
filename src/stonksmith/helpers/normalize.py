@@ -35,7 +35,7 @@ _NOT_NUMERIC = re.compile(pattern=r"[^\d.,]")
 
 #: A unit suffix that changes what the number means. Silently dropping the "%"
 #: off "1.5%" would store a rate as if it were dollars.
-_EXPONENT = re.compile(pattern=r"\d\s*[eE]\s*[+-]?\d")
+_EXPONENT = re.compile(pattern=r"\d[.,]?\s*[eE]\s*[+-]?\d")
 
 _HAS_UNIT = re.compile(pattern=r"[%‰]|\b(?:bps|pct|percent)\b", flags=re.IGNORECASE)
 
