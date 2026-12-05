@@ -72,9 +72,14 @@ BODY_LIMIT: int = 220
 #: for this constant: account names and tickers are text a broker supplied,
 #: and a quote inside one would otherwise end the string literal and run
 #: whatever followed it as AppleScript -- `do shell script` included.
+#:
+#: The title is item 1 and the body item 2, in that order on purpose: osascript
+#: reads options with getopt until the first operand, so the first operand
+#: must be one nothing outside this file can shape. A body that went first and
+#: began "-e" was read as another script line. See post().
 NOTIFY_SCRIPT: tuple[str, ...] = (
     "on run argv",
-    "display notification (item 1 of argv) with title (item 2 of argv)",
+    "display notification (item 2 of argv) with title (item 1 of argv)",
     "end run",
 )
 
@@ -659,8 +664,14 @@ def post(binary: str, text: str, title: str = TITLE) -> str | None:
         argv += ["-e", line]
 
     try:
+        # Title before text. getopt stops at the first operand, so the fixed
+        # title ends option parsing and the body -- which can open with a
+        # broker's ticker or account name -- is an operand whatever it starts
+        # with. The other way round, a body beginning "-e" was one more line of
+        # script. Not "--": that relies on osascript honouring it, and this
+        # relies only on the operand being first.
         done = subprocess.run(  # noqa: S603 -- fixed binary and script, argv only
-            [*argv, text, title],
+            [*argv, title, text],
             capture_output=True,
             text=True,
             timeout=15,
