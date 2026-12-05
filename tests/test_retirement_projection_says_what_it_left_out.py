@@ -30,7 +30,7 @@ from pathlib import Path
 import stonksmith.etc.config as etc_config
 from config_isolation import UserConfigMixin
 from stonksmith.etc.config import RetirementSettings
-from stonksmith.etc.portfolio import AccountRow, Portfolio
+from stonksmith.etc.portfolio import AccountRow, HoldingRow, Portfolio
 from stonksmith.etc.retirement_report import (
     Career,
     Contributions,
@@ -77,7 +77,17 @@ PORTFOLIO = Portfolio(
             beneficiary="Kid",
             value=9000.0,
         ),
-    )
+    ),
+    # The TSP account's units reach today, so no posting is outstanding.
+    holdings=(
+        HoldingRow(
+            broker="tsp",
+            source="tsp",
+            account="TSP",
+            account_key="a",
+            units_as_of="2026-12-04",
+        ),
+    ),
 )
 
 
@@ -495,7 +505,7 @@ class PayCut(_Cached):
 class StaleTspBalance(_Cached):
     config_body = CAREER.replace("[RETIREMENT]", "contribution_day = 1\n\n[RETIREMENT]")
 
-    def portfolio(self, as_of: str) -> Portfolio:
+    def portfolio(self, price_date: str, *units_as_of: str | None) -> Portfolio:
         return Portfolio(
             accounts=(
                 AccountRow(
@@ -504,21 +514,44 @@ class StaleTspBalance(_Cached):
                     account="TSP",
                     account_key="a",
                     value=1000.0,
-                    as_of=as_of,
+                    as_of=price_date,
                 ),
-            )
+            ),
+            holdings=tuple(
+                HoldingRow(
+                    broker="tsp",
+                    source="tsp",
+                    account="TSP",
+                    account_key="a",
+                    units_as_of=date,
+                )
+                for date in units_as_of
+            ),
         )
 
-    def test_a_balance_from_before_the_latest_posting_fails(self) -> None:
-        report = self.run_report(portfolio=self.portfolio("2026-11-30"))
+    def test_a_fresh_price_on_units_short_of_the_latest_posting_fails(self) -> None:
+        report = self.run_report(
+            portfolio=self.portfolio("2026-12-03", "2026-09-30", "2026-11-01")
+        )
 
         self.assertTrue(report.failed)
-        self.assertIn("before the 2026-12-01 posting", self.text(report))
+        self.assertIn(
+            "has units through 2026-11-01, before the 2026-12-01 posting",
+            self.text(report),
+        )
 
-    def test_a_balance_read_after_the_latest_posting_passes(self) -> None:
-        report = self.run_report(portfolio=self.portfolio("2026-12-04"))
+    def test_an_old_price_on_fully_accrued_units_passes(self) -> None:
+        report = self.run_report(
+            portfolio=self.portfolio("2026-11-28", "2026-09-30", "2026-12-01")
+        )
 
         self.assertFalse(report.failed, self.text(report))
+
+    def test_units_with_no_date_fail_rather_than_pass(self) -> None:
+        report = self.run_report(portfolio=self.portfolio("2026-12-03", None))
+
+        self.assertTrue(report.failed)
+        self.assertIn("records no date its units were true through", self.text(report))
 
 
 class StatedHistory(_Cached):

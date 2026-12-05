@@ -560,22 +560,52 @@ def describe_history(career: Career, today: dt.date, report: Report) -> None:
     )
 
 
+def covered_through(portfolio: Portfolio, account_key: str) -> dt.date | None:
+    """
+    The latest date one TSP account's units are known to include.
+
+    Not the account's as-of date, which is the price date: a fresh price can
+    sit on a unit count that is months behind, and an old price on one that
+    is current. The holdings carry the real answer -- the anchored count's
+    units_as_of, and the estimated-contributions row's, which is the last
+    posting the accrual could price.
+    :param portfolio: The workspace as read
+    :param account_key: The account asked about
+    :return: The newest units_as_of among its holdings, or None when none parses
+    :rtype: dt.date | None
+    """
+
+    dates: list[dt.date] = []
+
+    for holding in portfolio.holdings:
+        if holding.account_key != account_key:
+            continue
+
+        try:
+            dates.append(dt.date.fromisoformat((holding.units_as_of or "")[:10]))
+
+        except ValueError:
+            continue
+
+    return max(dates) if dates else None
+
+
 def missed_postings(
     portfolio: Portfolio, excluded: tuple[str, ...], today: dt.date
 ) -> list[str]:
     """
-    TSP balances read before a contribution that has since posted.
+    TSP balances whose units stop short of a contribution that has posted.
 
     Contributions are projected from after today, on the reasoning that the
-    TSP accrual has counted everything up to the run. That holds for a
-    balance written by a run today and not for one written last month: the
-    postings in between are in neither the balance nor the projection. So a
-    TSP account whose as-of date predates the latest posting is named, and
-    the fix is a TSP run, not a guess at what it would have added.
+    TSP accrual has counted everything up to the run. That holds only when
+    the stored units reach the latest posting: a balance whose count stops
+    earlier has those postings in neither the balance nor the projection. So
+    such an account is named, and so is one whose coverage cannot be read at
+    all -- the fix is a TSP run, not a guess at what it would have added.
     :param portfolio: The workspace as read
     :param excluded: Labels [RETIREMENT] exclude_accounts names
     :param today: The date the projection starts from
-    :return: One description per account that is behind
+    :return: One description per account that is behind or unknown
     :rtype: list[str]
     """
 
@@ -587,19 +617,22 @@ def missed_postings(
         if row.broker != "tsp" or label in excluded or row.beneficiary:
             continue
 
-        try:
-            as_of: dt.date = dt.date.fromisoformat((row.as_of or "")[:10])
+        covered: dt.date | None = covered_through(
+            portfolio=portfolio, account_key=row.account_key
+        )
 
-        except ValueError:
-            # `stale` owns an unreadable date, and says so in its own words.
+        if covered is None:
+            behind.append(f"{label} records no date its units were true through")
             continue
 
         missed: list[dt.date] = posting_dates(
-            start=as_of, end=today, day=get_tsp_contribution_day()
+            start=covered, end=today, day=get_tsp_contribution_day()
         )
 
         if missed:
-            behind.append(f"{label} is as of {as_of}, before the {missed[-1]} posting")
+            behind.append(
+                f"{label} has units through {covered}, before the {missed[-1]} posting"
+            )
 
     return behind
 
@@ -764,8 +797,8 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
 
     for behind in behind_tsp:
         report.fail(
-            f"{behind}, so that contribution is in neither the balance nor the "
-            "projection. Run `stonksmith tsp -M tsp` to bring it current."
+            f"{behind}, so contributions since are in neither the balance nor "
+            "the projection. Run `stonksmith tsp -M tsp` to bring it current."
         )
     paid = Contributions.scheduled(
         retire_on=career.retire_on,
