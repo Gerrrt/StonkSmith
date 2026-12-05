@@ -898,6 +898,14 @@ def describe_medical(
         tdrl=pricing.settings.tdrl,
     )
     on: dt.date = medical.retire_on
+
+    for month in pension.longevity.unpriced:
+        report.say(
+            mark="!",
+            text=f"No published rate for the grade held in {month:%Y-%m}; "
+            "left out of the medical High-3 rather than counted as zero.",
+        )
+
     report.say(
         mark="*",
         text=(
@@ -983,9 +991,13 @@ def compare(
     drawn: float = medical.monthly * completed_months(
         start=first, end=regular.retire_on
     )
+    # Both horizons are measured from today. Counting the second from the
+    # medical date would count that date's own month twice when it falls
+    # after the first.
     grown_on: float = project_balance(
         start=balance,
-        months=working_months(today=first, retire_on=regular.retire_on),
+        months=working_months(today=pricing.today, retire_on=regular.retire_on)
+        - working_months(today=pricing.today, retire_on=first),
         annual_return=pricing.settings.return_percent,
         monthly_contribution=lambda month: 0.0,
     )

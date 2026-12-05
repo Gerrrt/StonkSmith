@@ -299,8 +299,12 @@ def project_pension(
 
     priced: list[float] = []
     unpriced: list[dt.date] = []
+    served: int = completed_months(start=basd, end=retire_on)
 
-    for back in range(HIGH_THREE_MONTHS, 0, -1):
+    # Under 36 months of service the average is over the months served, not
+    # 36 (10 U.S.C. 1407(c)). Only a medical retirement can be that short, and
+    # reaching back before the BASD would price pay that was never earned.
+    for back in range(min(HIGH_THREE_MONTHS, served), 0, -1):
         month: dt.date = add_months(retire_on.replace(day=1), -back)
         grade: str = grade_on(current=current_grade, promotions=promotions, day=month)
         rate: float | None = pay_for(grade, month)
@@ -318,7 +322,7 @@ def project_pension(
     return Pension(
         plan=plan,
         retire_on=retire_on,
-        months_of_service=completed_months(start=basd, end=retire_on),
+        months_of_service=served,
         high_three=sum(priced) / len(priced) if priced else 0.0,
         multiplier=MULTIPLIERS[plan],
         unpriced=tuple(unpriced),

@@ -17,7 +17,12 @@ plausible ones:
 * letting a 100% rating pay 100%, past the statutory cap;
 * forgetting the 50% floor while on the temporary disability retired list;
 * printing a pension for a rating under 30% short of twenty years, which is
-  separation with severance pay and no pension at all.
+  separation with severance pay and no pension at all;
+* averaging 36 months for a member with fewer than 36 months of service,
+  which prices months before the BASD that were never paid (10 U.S.C. 1407(c));
+* a month the medical High-3 had no rate for, left out without a word;
+* counting the medical date's own month of growth twice when the medical path
+  is carried on to the regular date.
 
 The report half pins that the scenario is only switched on by a rating, that a
 rating which does not parse drops it with a line rather than projecting some
@@ -31,13 +36,20 @@ import unittest
 from pathlib import Path
 
 from config_isolation import UserConfigMixin
-from stonksmith.etc.config import get_retirement
+from stonksmith.etc.config import RetirementSettings, get_retirement
 from stonksmith.etc.portfolio import AccountRow, HoldingRow, Portfolio
-from stonksmith.etc.retirement_report import Report, build
+from stonksmith.etc.retirement_report import (
+    Career,
+    Pricing,
+    Report,
+    build,
+    describe_medical,
+)
 from stonksmith.helpers.retirement import (
     MedicalPension,
     Pension,
     medical_pension,
+    project_pension,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -117,6 +129,30 @@ class MedicalFormulaTests(unittest.TestCase):
     def test_a_rating_outside_zero_to_a_hundred_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             medical(plan="brs", years=10, rating=110)
+
+    def test_short_service_averages_only_the_months_served(self) -> None:
+        basd = dt.date(2025, 1, 1)
+        priced: list[dt.date] = []
+
+        def pay_for(grade: str, day: dt.date) -> float:
+            priced.append(day)
+            return 5000.0 if day >= basd else 1000.0
+
+        pension = project_pension(
+            plan="brs",
+            retire_on=dt.date(2026, 7, 1),
+            basd=basd,
+            current_grade="W-1",
+            promotions=[],
+            pay_for=pay_for,
+            table_year=2026,
+            raise_percent=0.0,
+        )
+
+        self.assertEqual(pension.months_of_service, 18)
+        self.assertEqual(len(priced), 18)
+        self.assertEqual(min(priced), basd)
+        self.assertAlmostEqual(pension.high_three, 5000.0)
 
 
 CAREER = """[TSP]
@@ -208,6 +244,29 @@ class EarlierMedicalRetirement(_Cached):
         )
 
 
+class MidMonthMedicalDate(_Cached):
+    config_body = (
+        CAREER
+        + "disability_percent = 50\nmedical_retire_on = 2029-06-15\n"
+        + "return_percent = 6\n"
+    )
+
+    def test_the_medical_month_is_grown_once_not_twice(self) -> None:
+        lines = self.report().lines
+
+        def dollars(marker: str, after: str) -> float:
+            line = next(line for line in lines if marker in line)
+            return float(line.split(after)[1].split()[0].rstrip(",;").replace(",", ""))
+
+        at_medical = dollars("Medical: portfolio", "portfolio $")
+        at_regular = dollars("medical path has drawn", "portfolio is $")
+
+        # Today (2026-12) to 2030-06-01 is 42 months, and to 2029-06-15 is 31
+        # (June counted, since a posting can fall before the 15th). The gap
+        # is 11 months; measuring it from the medical date would say 12.
+        self.assertAlmostEqual(at_regular / at_medical, 1.06 ** (11 / 12), places=4)
+
+
 class SameDayByDefault(_Cached):
     config_body = CAREER + "disability_percent = 70\n"
 
@@ -266,6 +325,49 @@ class PastMedicalDate(_Cached):
         self.assertTrue(report.failed)
         self.assertIn(
             "medical_retire_on 2026-01-01 is not in the future", report.lines[-1]
+        )
+
+
+class MedicalUnpricedMonths(UserConfigMixin, unittest.TestCase):
+    def test_a_month_with_no_rate_in_the_medical_window_is_named(self) -> None:
+        gap = dt.date(2028, 3, 1)
+        career = Career(
+            grade="W-3",
+            basd=dt.date(2008, 6, 1),
+            retire_on=dt.date(2032, 6, 1),
+            promotions=[],
+            medical_on=dt.date(2029, 6, 1),
+        )
+        settings = RetirementSettings(
+            plan="high3",
+            retire_on="2032-06-01",
+            promotions=(),
+            raise_percent=0.0,
+            return_percent=6.0,
+            monthly_contribution=0.0,
+            disability_percent=50.0,
+            medical_retire_on="2029-06-01",
+        )
+        pricing = Pricing(
+            settings=settings,
+            pay_for=lambda grade, day: None if day == gap else 7000.0,
+            table_year=2026,
+            today=TODAY,
+        )
+        report = Report()
+
+        describe_medical(
+            career=career,
+            regular=pricing.pension(career=career),
+            start=1000.0,
+            pricing=pricing,
+            report=report,
+        )
+
+        self.assertIn(
+            "No published rate for the grade held in 2028-03; left out of the "
+            "medical High-3",
+            "\n".join(report.lines),
         )
 
 
