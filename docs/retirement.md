@@ -128,7 +128,7 @@ medical_retire_on = 2029-06-01
 ```
 
 ```text
-[*] Medical retirement on 2029-06-01, 40% DoD rating: greater of 2.5% x 21.00 years (52.50%) or the rating, capped at 75%. 52.50% of High-3 $8,402.11/mo, set by service.
+[*] Medical retirement on 2029-06-01, 40% DoD rating: greater of 2.5% x 21.00 years (52.50%) or the rating capped at 75%. 52.50% of High-3 $8,402.11/mo, set by service.
 [+] Medical pension from 2029-06-01: $4,411.11/mo, $52,933.32/yr (gross, nominal, before any VA offset)
 [+] Medical: portfolio $180,214.55 by 2029-06-01; together $60,141.90/yr at a 4% withdrawal
 [*] Medical against regular: $9,812.40/yr less pension, starting 36 months earlier.
@@ -138,8 +138,10 @@ medical_retire_on = 2029-06-01
 Every figure above is synthetic.
 
 The benefit is 10 U.S.C. 1401, Formula No. 1: **the greater of the plan's
-multiplier × years of service, or the DoD disability rating, × High-3, capped at
-75%.**
+multiplier × years of service, or the DoD disability rating capped at 75%, ×
+High-3.** Only the rating is capped. The service alternative is not: the column
+that once held the whole benefit to 75% was struck by Pub. L. 111-383, so a
+career past 30 years can earn more on service than any rating.
 
 - **The multiplier is the plan's.** 2.5% under legacy High-3 and 2.0% under BRS.
   Older material often says 2.5% for every disability retirement, but the 2016

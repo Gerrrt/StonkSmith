@@ -913,7 +913,7 @@ def describe_medical(
             f"{' on the TDRL' if pension.tdrl else ''}: greater of "
             f"{pension.longevity.multiplier:g}% x "
             f"{pension.longevity.years_of_service:.2f} years "
-            f"({pension.service_percent:.2f}%) or the rating, capped at 75%. "
+            f"({pension.service_percent:.2f}%) or the rating capped at 75%. "
             f"{pension.percent:.2f}% of High-3 "
             f"${pension.longevity.high_three:,.2f}/mo, set by {pension.basis}."
         ),

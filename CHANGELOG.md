@@ -14,9 +14,9 @@ the two disagree.
 - **`stonksmithdb retirement` can set a medical retirement beside the regular
   one.** `[RETIREMENT] disability_percent` turns it on, with an optional
   `medical_retire_on` and `tdrl`. The benefit is the chapter 61 formula: the
-  greater of the plan's multiplier times years of service or the DoD rating,
-  capped at 75% of a High-3 priced for that date, with the 50% floor on the
-  temporary disability retired list. It prints both pensions, the yearly
+  greater of the plan's multiplier times years of service or the DoD rating
+  capped at 75%, applied to a High-3 priced for that date, with the 50% floor
+  on the temporary disability retired list. It prints both pensions, the yearly
   difference, and where the medical path stands on the regular date. A rating
   under 30% short of twenty years fails as severance rather than printing a
   pension. See [*A medical retirement*](docs/retirement.md#a-medical-retirement).

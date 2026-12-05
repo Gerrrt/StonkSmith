@@ -1,12 +1,12 @@
 # Copyright (c) 2026 Gerrrt
 # Licensed under the MIT License
 
-"""A medical retirement pays the greater of rating or service, capped at 75%.
+"""A medical retirement pays the greater of service or a rating capped at 75%.
 
 10 U.S.C. 1401, Formula No. 1, lets a member retired for disability take
 whichever is larger: the plan's multiplier times years of service, or the DoD
-disability rating. Both are applied to the same High-3 a regular retirement
-uses, and neither may pass 75% of it. The bugs this file prevents are the
+disability rating capped at 75%. Both are applied to the same High-3 a regular
+retirement uses. The bugs this file prevents are the
 plausible ones:
 
 * using only the rating, which underpays a long career with a low rating --
@@ -14,7 +14,9 @@ plausible ones:
 * using a flat 2.5% for everyone, which most older material still says but
   Pub. L. 114-92 replaced with section 1409's multiplier, so a BRS member's
   service half is 2.0% a year;
-* letting a 100% rating pay 100%, past the statutory cap;
+* letting a 100% rating pay 100%, past the statutory cap -- or capping the
+  service alternative too, which Pub. L. 111-383 stopped, so 32 legacy years
+  pay 80%;
 * forgetting the 50% floor while on the temporary disability retired list;
 * printing a pension for a rating under 30% short of twenty years, which is
   separation with severance pay and no pension at all;
@@ -108,6 +110,13 @@ class MedicalFormulaTests(unittest.TestCase):
         self.assertEqual(pension.basis, "the 75% cap")
         self.assertAlmostEqual(pension.monthly, 6000.0)
 
+    def test_service_past_thirty_years_is_not_capped(self) -> None:
+        pension = medical(plan="high3", years=32, rating=40)
+
+        self.assertAlmostEqual(pension.percent, 80.0)
+        self.assertEqual(pension.basis, "service")
+        self.assertAlmostEqual(pension.monthly, 6400.0)
+
     def test_the_tdrl_pays_at_least_half(self) -> None:
         on_list = medical(plan="brs", years=8, rating=30, tdrl=True)
         off_list = medical(plan="brs", years=8, rating=30)
@@ -151,6 +160,28 @@ class MedicalFormulaTests(unittest.TestCase):
 
         self.assertEqual(pension.months_of_service, 18)
         self.assertEqual(len(priced), 18)
+        self.assertEqual(min(priced), basd)
+        self.assertAlmostEqual(pension.high_three, 5000.0)
+
+    def test_a_mid_month_basd_prices_the_first_month_from_the_basd(self) -> None:
+        basd = dt.date(2025, 1, 15)
+        priced: list[dt.date] = []
+
+        def pay_for(grade: str, day: dt.date) -> float:
+            priced.append(day)
+            return 5000.0 if day >= basd else 1000.0
+
+        pension = project_pension(
+            plan="brs",
+            retire_on=dt.date(2026, 7, 15),
+            basd=basd,
+            current_grade="W-1",
+            promotions=[],
+            pay_for=pay_for,
+            table_year=2026,
+            raise_percent=0.0,
+        )
+
         self.assertEqual(min(priced), basd)
         self.assertAlmostEqual(pension.high_three, 5000.0)
 
@@ -238,10 +269,11 @@ class EarlierMedicalRetirement(_Cached):
         regular = next(line for line in lines if "legacy High-3:" in line)
         medical_line = next(line for line in lines if "Medical retirement" in line)
 
+        def high_three(line: str) -> str:
+            return line.split("High-3 $")[1].split("/mo")[0]
+
         # A year earlier is a year less of W-3 pay in the window.
-        self.assertNotEqual(
-            regular.split("High-3 ")[-1], medical_line.split("High-3 ")[-1]
-        )
+        self.assertNotEqual(high_three(regular), high_three(medical_line))
 
 
 class MidMonthMedicalDate(_Cached):

@@ -31,7 +31,9 @@ hides its assumptions is one nobody can check:
 **A medical retirement is the same High-3 with a different percentage.** Under
 10 U.S.C. 1401, Formula No. 1, a member retired for disability under chapter 61
 takes the greater of the plan's multiplier times years of service or the DoD
-disability rating, and neither may exceed 75% of the pay base. Since the 2016
+disability rating, the rating capped at 75%. The service half has no cap of
+its own: Pub. L. 111-383 struck the column that held all of it to 75%, so a
+career past 30 years can earn more on service than any rating. Since the 2016
 NDAA (Pub. L. 114-92) that multiplier is the one section 1409 sets, so 2.0%
 under BRS and 2.5% under legacy High-3 -- not a flat 2.5% for everyone, which
 is what a lot of older material still says. A member on the temporary
@@ -51,8 +53,8 @@ MULTIPLIERS: dict[str, float] = {"brs": 2.0, "high3": 2.5}
 #: Fewest years that earn a regular active-duty retirement.
 MINIMUM_YEARS = 20
 
-#: Most of the pay base a retirement can pay, disability or longevity alike.
-#: 10 U.S.C. 1401, Formula No. 1, column 2.
+#: Most of the pay base the disability rating alone can pay. It does not cap
+#: the service alternative. 10 U.S.C. 1401, Formula No. 1, column 2.
 DISABILITY_CAP = 75.0
 
 #: Least of the pay base paid while on the temporary disability retired list.
@@ -133,24 +135,28 @@ class MedicalPension:
         return TDRL_FLOOR if self.tdrl else 0.0
 
     @property
-    def percent(self) -> float:
-        """The share of High-3 paid: the greater basis, floored on TDRL, capped."""
+    def rated_percent(self) -> float:
+        """The rating as the formula uses it: capped at 75%."""
 
-        return min(max(self.service_percent, self.rating, self.floor), DISABILITY_CAP)
+        return min(self.rating, DISABILITY_CAP)
+
+    @property
+    def percent(self) -> float:
+        """The share of High-3 paid: the greater basis, floored on the TDRL."""
+
+        return max(self.service_percent, self.rated_percent, self.floor)
 
     @property
     def basis(self) -> str:
         """Which rule set the percentage, for the line that prints it."""
 
-        earned: float = max(self.service_percent, self.rating)
+        if self.service_percent >= max(self.rated_percent, self.floor):
+            return "service"
 
-        if max(earned, self.floor) > DISABILITY_CAP:
-            return "the 75% cap"
-
-        if self.floor > earned:
+        if self.floor > self.rated_percent:
             return "the TDRL floor"
 
-        return "the rating" if self.rating >= self.service_percent else "service"
+        return "the 75% cap" if self.rating > DISABILITY_CAP else "the rating"
 
     @property
     def monthly(self) -> float:
@@ -306,8 +312,11 @@ def project_pension(
     # reaching back before the BASD would price pay that was never earned.
     for back in range(min(HIGH_THREE_MONTHS, served), 0, -1):
         month: dt.date = add_months(retire_on.replace(day=1), -back)
-        grade: str = grade_on(current=current_grade, promotions=promotions, day=month)
-        rate: float | None = pay_for(grade, month)
+        # A BASD after the first puts the first month served partly before
+        # service: price it from the BASD, so the band is one actually held.
+        day: dt.date = max(month, basd)
+        grade: str = grade_on(current=current_grade, promotions=promotions, day=day)
+        rate: float | None = pay_for(grade, day)
 
         if rate is None:
             unpriced.append(month)
