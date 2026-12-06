@@ -54,6 +54,33 @@ _config: configparser.ConfigParser | None = None
 _writes_held: bool = False
 
 
+def finite(text: str) -> float:
+    """
+    ``float()``, except that a number that is not a number is a ValueError.
+
+    ``float()`` accepts "nan", "inf" and "-infinity", and anything too large
+    for a double -- "1e400" -- overflows to inf rather than raising. None of
+    those fail where they are read. NaN compares false against everything, so
+    ``nan < 0`` lets it past a sign check, and from there it reaches every sum
+    it joins: the mark is nan, the gain is nan, and the brief renders the word.
+
+    Raising ValueError rather than returning None keeps every getter on the one
+    path it already has for a typo, so a non-finite figure is refused, defaulted
+    or reported exactly the way "abc" in the same place would be.
+    :param text: The text to read as a number
+    :return: The number, finite
+    :rtype: float
+    :raises ValueError: When the text is not a number, or not a finite one
+    """
+
+    value: float = float(text)
+
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {text!r}")
+
+    return value
+
+
 def hold_config_writes(held: bool = True) -> None:
     """
     Keep get_config() from writing backfilled options back to the file.
@@ -340,7 +367,7 @@ def get_tsp_units() -> tuple[float | None, str]:
     as_of: str = config.get(section="TSP", option="units_as_of", fallback="").strip()
 
     try:
-        return (float(raw) if raw else None), as_of
+        return (finite(raw) if raw else None), as_of
 
     except ValueError:
         # A typo must not read as zero units, which would value the account at
@@ -424,7 +451,7 @@ def get_tsp_contributions() -> tuple[float | None, float | None]:
         raw: str = config.get(section="TSP", option=option, fallback="").strip()
 
         try:
-            return float(raw.rstrip("%")) if raw else None
+            return finite(raw.rstrip("%")) if raw else None
 
         except ValueError:
             return None
@@ -585,8 +612,8 @@ def get_manual_accounts() -> tuple[list[ManualHolding], list[str]]:
         paid: str = fields[4] if len(fields) == 5 else ""
 
         try:
-            held = float(units)
-            cost: float | None = float(paid) if paid else None
+            held = finite(units)
+            cost: float | None = finite(paid) if paid else None
 
         except ValueError:
             refused.append(line.strip())
@@ -673,7 +700,7 @@ def get_manual_contributions() -> tuple[dict[str, ManualContribution], list[str]
         posts: str = fields[2] if len(fields) == 3 else ""
 
         try:
-            dollars = float(amount)
+            dollars = finite(amount)
             day: int | None = int(posts) if posts else None
 
         except ValueError:
@@ -769,7 +796,7 @@ def get_expense_ratios() -> tuple[dict[str, float], list[str]]:
             continue
 
         try:
-            value = float(ratio.strip().rstrip("%").replace(",", ""))
+            value = finite(ratio.strip().rstrip("%").replace(",", ""))
 
         except ValueError:
             refused.append(f"{line.strip()} (not a percentage)")
@@ -785,7 +812,7 @@ def get_expense_ratios() -> tuple[dict[str, float], list[str]]:
         # expense ratio genuinely exists. No validation can separate them: the
         # figure has to be right going in, and what the brief can do about a
         # wrong one is nothing.
-        if not math.isfinite(value) or not 0.0 <= value <= 10.0:
+        if not 0.0 <= value <= 10.0:
             refused.append(f"{line.strip()} (expected a percentage like 0.02)")
             continue
 
@@ -823,13 +850,13 @@ def get_allocation_targets() -> tuple[dict[str, float], list[str]]:
             continue
 
         try:
-            value = float(share.strip().rstrip("%").replace(",", ""))
+            value = finite(share.strip().rstrip("%").replace(",", ""))
 
         except ValueError:
             refused.append(f"{line.strip()} (not a percentage)")
             continue
 
-        if not math.isfinite(value) or not 0.0 <= value <= 100.0:
+        if not 0.0 <= value <= 100.0:
             refused.append(f"{line.strip()} (a share must be between 0 and 100)")
             continue
 
@@ -849,15 +876,15 @@ def get_drift_band() -> float:
     :rtype: float
     """
 
+    raw: str = get_config().get(section="ALLOCATION", option="drift_band", fallback="")
+
     try:
-        band: float = get_config().getfloat(
-            section="ALLOCATION", option="drift_band", fallback=5.0
-        )
+        band: float = finite(raw) if raw.strip() else 5.0
 
     except ValueError:
         return 5.0
 
-    return band if math.isfinite(band) and band >= 0 else 5.0
+    return band if band >= 0 else 5.0
 
 
 def get_index_tracking() -> dict[str, str]:
@@ -915,15 +942,15 @@ def get_fee_flag() -> float:
     :rtype: float
     """
 
+    raw: str = get_config().get(section="FEES", option="flag_above", fallback="")
+
     try:
-        flag: float = get_config().getfloat(
-            section="FEES", option="flag_above", fallback=DEFAULT_FEE_FLAG
-        )
+        flag: float = finite(raw) if raw.strip() else DEFAULT_FEE_FLAG
 
     except ValueError:
         return DEFAULT_FEE_FLAG
 
-    return flag if math.isfinite(flag) and flag >= 0 else DEFAULT_FEE_FLAG
+    return flag if flag >= 0 else DEFAULT_FEE_FLAG
 
 
 def get_account_costs() -> tuple[dict[str, float], list[str]]:
@@ -968,22 +995,14 @@ def get_account_costs() -> tuple[dict[str, float], list[str]]:
         # Punctuation stripped before parsing, since a figure copied off a
         # statement arrives as "$1,300.00" and refusing that would be pedantry
         # about a value nobody could misread.
+        # finite() rather than float(), because the sign test below cannot see
+        # NaN: `nan < 0` is False, so it would land in the cost basis and turn
+        # the gain, the growth and the win/loss flag into nan with it.
         try:
-            cost = float(amount.strip().lstrip("$").replace(",", "").replace("_", ""))
+            cost = finite(amount.strip().lstrip("$").replace(",", "").replace("_", ""))
 
         except ValueError:
             refused.append(f"{line.strip()} (not an amount)")
-            continue
-
-        # Checked before the sign, because the sign test cannot see these.
-        # float() accepts "nan", "inf" and anything that overflows to one --
-        # "1e400" parses to inf -- and `nan < 0` is False, so a NaN would sail
-        # through the line below and land in the cost basis. From there it
-        # propagates: the gain is nan, the growth is nan, the win/loss flag
-        # compares false against everything, and the tile renders the word.
-        # Silent, contagious, and not obviously traceable to a config file.
-        if not math.isfinite(cost):
-            refused.append(f"{line.strip()} (not a finite amount)")
             continue
 
         # Negative is refused rather than clamped. A cost basis below zero is
@@ -1164,10 +1183,10 @@ def get_brief_min_position() -> float:
     :rtype: float
     """
 
+    raw: str = get_config().get(section="BRIEF", option="min_position", fallback="")
+
     try:
-        configured: float = get_config().getfloat(
-            section="BRIEF", option="min_position", fallback=1.0
-        )
+        configured: float = finite(raw) if raw.strip() else 1.0
 
     except ValueError:
         return 1.0
@@ -1317,7 +1336,7 @@ def _medical(
         return None, "", False
 
     try:
-        rating: float = float(raw)
+        rating: float = finite(raw)
 
     except ValueError:
         problems.append(
@@ -1326,7 +1345,7 @@ def _medical(
         )
         return None, "", False
 
-    if not (math.isfinite(rating) and 0 <= rating <= 100):
+    if not 0 <= rating <= 100:
         problems.append(
             f"disability_percent {rating:g} is outside 0 to 100; "
             "no medical retirement projected"
@@ -1397,13 +1416,13 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
             return default
 
         try:
-            value = float(raw)
+            value = finite(raw)
 
         except ValueError:
             problems.append(f"{option} {raw!r} is not a number; using {default:g}")
             return default
 
-        if not (math.isfinite(value) and low <= value <= high):
+        if not low <= value <= high:
             problems.append(
                 f"{option} {value:g} is outside {low:g} to {high:g}; using {default:g}"
             )
@@ -1496,13 +1515,13 @@ def get_alerts() -> tuple[AlertSettings, list[str]]:
             return fallback
 
         try:
-            value: float = float(raw)
+            value: float = finite(raw)
 
         except ValueError:
             problems.append(f"{option} {raw!r} is not a number; using {fallback:g}")
             return fallback
 
-        if not (math.isfinite(value) and 0.0 <= value <= high):
+        if not 0.0 <= value <= high:
             problems.append(
                 f"{option} {value:g} is outside 0 to {high:g}; using {fallback:g}"
             )
