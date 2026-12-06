@@ -25,11 +25,21 @@ jobs:
     steps:
       # Pinned to commits, not tags -- see .github/workflows/ci.yml for why.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # See ci.yml: nothing here pushes, so the token is not left behind.
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        # No cache, and said explicitly. setup-uv's "auto" default already
+        # skips tag pushes, but a default can change in a version bump, and
+        # `true` would override it. A cache can be written by a different
+        # workflow run than the one restoring it, and this is the one job whose
+        # artifacts go to PyPI. `uv sync --locked` checks hashes, which narrows
+        # what a poisoned cache could change, but a release is rare and the
+        # download costs a minute.
         with:
-          enable-cache: true
+          enable-cache: false
 
       # Before anything is built. A v0.2.0 tag on a tree declaring 0.1.0
       # produces artifacts named after the file and a release named after the
