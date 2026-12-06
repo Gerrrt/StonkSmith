@@ -122,6 +122,17 @@ the two disagree.
     another user could have written them: group- or world-writable, or not
     yours. The skip names the reason; `chmod go-w` fixes it.
 
+  The three informational items in the report are resolved too:
+  - A numeric config option set to `nan`, `inf` or `1e400` is now refused or
+    defaulted, the same as a typo, instead of reaching a valuation. Every
+    numeric getter reads through one helper, `etc.config.finite()`.
+  - A module under `~/.stonksmith` whose name matches a bundled module no
+    longer replaces it. Modules now follow the broker rule, first found wins
+    with the bundled root first, and both loaders say which plugin they
+    skipped.
+  - CI and release checkouts no longer leave the job token in `.git/config`,
+    and the release build turns setup-uv's cache off explicitly.
+
 ## [1.0.0] - 2026-08-20
 
 **The release the deprecations named.** Both of them landed on a date rather than

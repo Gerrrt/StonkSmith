@@ -144,10 +144,10 @@ in `SECURITY.md`'s accepted risks.
 
 ## Next steps worth doing
 
-[`pentest-report.md`](pentest-report.md) tested this model and lists three
-informational items that are not fixed yet: non-finite numbers in a few
-config getters, user modules shadowing bundled ones by name, and two
-workflow refinements.
+[`pentest-report.md`](pentest-report.md) tested this model. Its three
+informational items, non-finite numbers in a few config getters, user modules
+shadowing bundled ones by name, and two workflow refinements, have since been
+resolved, each with a test.
 
 - **Secret scanning in CI.** Nothing scans a pull request for a committed key.
   `test_no_operator_figures.py` covers portfolio figures, not credentials.
