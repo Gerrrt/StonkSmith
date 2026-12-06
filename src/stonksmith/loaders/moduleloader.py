@@ -300,6 +300,37 @@ class ModuleLoader:
 
         return None
 
+    def _keep_first(
+        self,
+        modules: dict[str, dict[str, str | Path | bool | list[str]]],
+        found: dict[str, dict[str, str | Path | bool | list[str]]],
+    ) -> None:
+        """
+        Add what one file declared, unless that name is already taken.
+
+        First found wins, which is the rule BrokerLoader.get_brokers() follows:
+        a user module never replaces a bundled one, and of two user modules
+        claiming one name the first in sorted order keeps it. The bundled root
+        is read first, so a module named ``snaptrade`` under ~/.stonksmith
+        cannot quietly stand in for the one that ships. A clash is reported
+        rather than dropped in silence, because the operator who wrote the
+        second file is expecting it to run.
+        :param modules: The modules found so far, updated in place
+        :param found: What one file declared, name to attributes
+        """
+
+        for name, info in found.items():
+            if name in modules:
+                self.logger.fail(
+                    msg=(
+                        f"[-] Not loading {info['path']}: module name {name!r} "
+                        f"is already taken by {modules[name]['path']}"
+                    )
+                )
+                continue
+
+            modules[name] = info
+
     def list_modules(
         self,
     ) -> dict[str, dict[str, str | Path | bool | list[str]]] | None:
@@ -343,7 +374,7 @@ class ModuleLoader:
                             dict[str, dict[str, str | Path | bool | list[str]]] | None
                         ) = self.get_module_info(module_path=file)
                         if data:
-                            modules.update(data)
+                            self._keep_first(modules=modules, found=data)
             except FileNotFoundError:
                 continue
 
