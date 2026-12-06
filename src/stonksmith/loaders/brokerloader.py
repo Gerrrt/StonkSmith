@@ -261,7 +261,16 @@ class BrokerLoader:
                     continue
 
                 # First root wins: a user broker never shadows a bundled one.
+                # ModuleLoader.list_modules() follows the same rule. Said
+                # rather than skipped in silence, since whoever put a broker
+                # there is expecting it to run.
                 if name in brokers:
+                    stonksmith_logger.fail(
+                        msg=(
+                            f"Not loading broker {name} from {broker_dir}: "
+                            "a bundled broker already has that name"
+                        ),
+                    )
                     continue
 
                 files: list[Path] = [broker_file] + [
