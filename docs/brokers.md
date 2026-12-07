@@ -572,6 +572,110 @@ Connections expire after a few weeks and re-authorising is a browser step —
 
 `scripts/snaptrade_coverage.py` lists every brokerage SnapTrade supports.
 
+## Monarch
+
+For an account nothing else here can read unattended. Ally Invest is the reason
+it exists: Ally honours no restored session, so the `ally` scraper needs a person
+at every sign-in, and SnapTrade does not cover Ally at all. Monarch Money does,
+through its own aggregator, and Monarch publishes an official
+[MCP connector](https://help.monarch.com/hc/en-us/articles/50207234679956-Monarch-MCP-Connector)
+that a signed-in tool can read your accounts through.
+
+**Only that connector, on purpose.** Monarch's [terms](https://www.monarch.com/terms)
+forbid reaching the service "programmatically by macro or other automated means",
+which is what the unofficial `monarchmoney` Python libraries do, by replaying the
+web app's private GraphQL API with your password. The connector is the interface
+Monarch offers for exactly this, it signs in with OAuth so StonkSmith never sees
+the Monarch password, and its consent screen grants read-only by default.
+Empower and Quicken were weighed too and neither has any API.
+
+### Setup
+
+Link the account in Monarch first. Then name what to sync in the `[MONARCH]`
+section of `~/.stonksmith/stonksmith.conf`, spelled exactly as Monarch shows it:
+
+```ini
+[MONARCH]
+accounts =
+    Ally | Example Brokerage
+```
+
+**Nothing syncs until it is named.** Monarch aggregates everything — the Schwab
+and Fidelity accounts SnapTrade already reads, the TSP, checking accounts, credit
+cards — and syncing all of it would count most of the portfolio twice. An
+allow-list makes the safe outcome the default.
+
+Then sign in once, by hand, on the machine that runs the schedule:
+
+```bash
+uv run stonksmith monarch -M monarch --sign-in
+```
+
+A browser opens on Monarch's consent screen. **Choose read-only.** It returns to
+`http://127.0.0.1:8765/callback` (`--port` changes it), and the run carries on
+into an ordinary sync. From then on:
+
+```bash
+uv run stonksmith monarch -M monarch
+```
+
+needs nobody. It renews its access token with the stored refresh token, and if
+Monarch ever refuses that, it fails the run with one line asking for another
+`--sign-in`. It never opens a browser on its own.
+
+### What a run reads, and what it refuses
+
+Three read-only tools, once each: `GetConnectionHealth` for each account's last
+sync, `GetAccounts` for the balance, and `GetInvestments` for the positions.
+Monarch meters connector use weekly, and three calls a night is far inside it.
+
+- **The value is Monarch's balance**, which includes cash the positions do not.
+- **As Of is Monarch's own last sync of the account**, not the run's clock, so
+  an account Monarch stopped updating ages visibly in `stale`.
+- **A connection Monarch marks as needing a reconnect is skipped**, even with
+  `--allow-stale`. Monarch keeps serving the last balance it holds, so recording
+  it would write a frozen number as today's.
+- **An account synced more than `--max-age-days` ago (3) is skipped**, and so is
+  one Monarch gives no sync time for, such as an account kept by hand in Monarch.
+  `--allow-stale` records them anyway.
+- **A configured name Monarch does not return is reported**, so a rename in
+  Monarch does not quietly drop the account.
+- **The account is keyed on Monarch's id**, not its name, so renaming it in
+  Monarch continues its history rather than starting a second one.
+- **No transactions and no cost basis.** The connector's holdings carry
+  neither, so `harvest` cannot see lots in a Monarch-read account.
+
+### Pick one owner for the account
+
+Reading Ally through Monarch replaces the `ally` broker for that account; it
+does not sit beside it. Run both and the account is on the `Accounts` tab twice.
+Stop running `ally`, and see
+[*Neither remedy touches what is already on disk*](#neither-remedy-touches-what-is-already-on-disk)
+for retiring `ally.db`.
+
+### Where the tokens live
+
+In the OS keyring, as one entry, `monarch:oauth`: the registered client id, the
+access token, the refresh token and the token endpoint they were issued by. Never
+in a database, the config file, a log line or argv. To sign out, delete that entry
+and revoke StonkSmith under Settings → MCP Connector in Monarch.
+
+The client (`src/stonksmith/etc/mcp_client.py`) refuses any non-HTTPS endpoint
+anywhere in discovery, an authorization server whose metadata claims a different
+issuer than the one it was fetched as, an authorization server without PKCE S256,
+and a sign-in redirect whose `state` does not match. The loopback listener binds
+127.0.0.1 only and stops after one request.
+
+### Not yet verified live
+
+`api.monarch.com` is unreachable from where this was written, so everything above
+is tested against a fake server in
+`tests/test_mcp_client_signs_in_once_and_never_again.py`, and the tool payloads in
+`tests/test_monarch_module.py` are shapes Monarch's connector returned on
+2026-12-07 with the figures replaced. The first `--sign-in` on a real machine is
+the live test of discovery and registration, and how long Monarch lets a refresh
+token last is unknown until one lapses.
+
 ## Schwab 529
 
 **The one broker that needs no browser and no API key.** Schwab's 529 aggregator

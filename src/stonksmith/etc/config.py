@@ -285,6 +285,26 @@ def get_snaptrade_client_id() -> str:
     return get_config().get(section="SNAPTRADE", option="clientId", fallback="").strip()
 
 
+def get_monarch_accounts() -> list[str]:
+    """
+    The Monarch accounts the monarch broker may sync, by Monarch's own name.
+
+    An allow-list, not an exclusion list, and that is the point. Monarch
+    aggregates *everything* -- the Schwab and Fidelity accounts SnapTrade
+    already reads, the TSP the tsp broker values, checking accounts and credit
+    cards -- so syncing all of it would count most of the portfolio twice.
+    Nothing is synced until it is named here.
+
+    One name per line, indented, spelled exactly as Monarch shows it.
+    :return: Account names, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(section="MONARCH", option="accounts", fallback="")
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
 def get_snaptrade_excluded_accounts() -> list[str]:
     """
     Accounts the SnapTrade sync must leave to another broker.

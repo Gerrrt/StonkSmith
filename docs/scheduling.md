@@ -138,6 +138,11 @@ default) it posts a banner asking for a `--manual-login` run, held for `repeat_d
 like every other alert. The sign-in is still a person's job. The alert is what makes
 sure somebody is asked to do it.
 
+**Or take Ally off the scraper entirely.** If the account is linked in Monarch Money,
+the [`monarch`](brokers.md#monarch) broker reads it through Monarch's official connector
+with no browser after one sign-in, and schedules like SnapTrade. Use one or the other for
+the account, not both.
+
 ---
 
 ## A scraper behind bot detection is replaced, not scheduled

@@ -11,6 +11,17 @@ the two disagree.
 
 ### Added
 
+- **A `monarch` broker reads accounts Monarch Money aggregates, through
+  Monarch's official MCP connector.** Written for Ally Invest, which nothing
+  else here reads unattended. Sign in once with `--sign-in` (OAuth with PKCE
+  and dynamic client registration, loopback redirect, tokens in the OS
+  keyring); every later run renews its token and never opens a browser. Only
+  the accounts named in the new `[MONARCH] accounts` are synced, so nothing
+  SnapTrade already reads is counted twice. A connection Monarch marks for
+  reconnecting is skipped rather than recorded at its frozen balance. The
+  unofficial `monarchmoney` libraries were not used: Monarch's terms forbid
+  that kind of programmatic access. See [*Monarch*](docs/brokers.md#monarch).
+
 - **`stonksmithdb alerts` asks for an Ally sign-in once the unit count is a
   month old.** Ally refuses a saved session, so the scheduled run reprices the
   units the last `--manual-login` run read, and its As Of is today's close:
