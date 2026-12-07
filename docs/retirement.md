@@ -181,6 +181,68 @@ What it leaves out matters more here than for the regular pension:
   tax, like the rest of it.
 - **A second career.** A medical retirement usually starts one sooner.
 
+## The odds
+
+Set `target_income` to ask how likely the plan is to work, not just where the
+average year lands. It is off until you do.
+
+```ini
+[RETIREMENT]
+retire_on = 2032-06-01
+target_income = 60000
+```
+
+```text
+[*] Monte Carlo, 5,000 paths at 6%/yr with 15% volatility: a $60,000.00/yr target from 2032-06-01; the pension covers $43,665.07 of it, so the portfolio funds $16,334.93/yr, rising 2.5%/yr for 30 years.
+[+] Odds the target lasts 30 years: 10.5% (within 0.9 points from sampling)
+[*] Portfolio on 2032-06-01: $131,537.35 at the 10th percentile, $191,196.65 median, $282,397.68 at the 90th.
+[!] Where it falls short, the portfolio runs out after 12.7 years at the median, and the pension is all that is left.
+```
+
+Every figure above is synthetic. A gap of $16,000 a year is about 8% of that
+portfolio, well past the 4% rule of thumb, which is why the odds are low.
+
+`target_income` is yearly spending in dollars as of `retire_on`, the same
+dollars the pension line prints. The simulation does three things:
+
+- **The pension is the floor.** It is paid whatever markets do, so it comes off
+  the target first and only the rest, the gap, is drawn from the portfolio. A
+  pension that covers the whole target prints that the target holds whatever
+  the markets do, and runs nothing.
+- **Up to `retire_on`, each path replays the projection's own deposits** under a
+  random monthly return. Returns are lognormal with the mean set so the
+  *average* path lands on the projected balance above it. Without that
+  correction the mean path runs ahead of your stated return, and the odds come
+  out better than your inputs. With `volatility_percent = 0` every path is the
+  projection exactly.
+- **After `retire_on`, each path pays the gap monthly**, raised by
+  `inflation_percent` once a year, for `years_in_retirement` years. The pension
+  rises with prices through its cost-of-living adjustment, so the gap above it
+  does too. A path fails the first month its balance goes below zero.
+
+The percentage is the share of paths that never fail. The margin beside it is
+sampling error only. It says how much another seed would move the number, not
+whether 6% and 15% are right, which matters much more. The seed is fixed, so
+the same inputs give the same odds on every run, and a change in the number
+means a change in the inputs.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `target_income` | off | Yearly spending to fund, in `retire_on` dollars |
+| `volatility_percent` | 15 | Standard deviation of the yearly return. Near 10 suits a 60/40 mix |
+| `inflation_percent` | 2.5 | Yearly rise in the gap after retirement |
+| `years_in_retirement` | 30 | How long the portfolio has to fund the gap |
+| `simulations` | 5000 | Paths to run, 100 to 100,000 |
+
+The odds use the regular retirement only. A medical retirement is printed
+beside it as before, but has no odds of its own yet.
+
+Returns here are independent from month to month. Real markets have runs of
+bad years, and the order of returns early in retirement matters most. A
+history-based bootstrap would catch more of that, and this does not do one.
+Treat the number as a way to compare plans, such as a later date or a smaller
+target, not as a forecast.
+
 ## What it is not
 
 The output is in nominal dollars, before tax. It does not model VA disability

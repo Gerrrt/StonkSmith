@@ -1325,6 +1325,17 @@ class RetirementSettings:
     #: Whether the medical retirement starts on the temporary disability
     #: retired list, which pays at least 50% while on it.
     tdrl: bool = False
+    #: Yearly spending to fund in retirement, in retirement-date dollars, or
+    #: None when no Monte Carlo is asked for. Setting it is what turns one on.
+    target_income: float | None = None
+    #: Standard deviation of the yearly return, in percent.
+    volatility_percent: float = 15.0
+    #: Yearly rise in the target and the pension after retirement, in percent.
+    inflation_percent: float = 2.5
+    #: Years of retirement the portfolio has to fund the gap for.
+    years_in_retirement: int = 30
+    #: Paths the simulation runs.
+    simulations: int = 5000
 
 
 def _promotions(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1422,6 +1433,40 @@ def _medical(
     return rating, medical_on or retire_on, tdrl
 
 
+def _target(text: Callable[[str], str], problems: list[str]) -> float | None:
+    """
+    Read [RETIREMENT] target_income, which switches the Monte Carlo on.
+
+    Like the disability rating, it has nothing to fall back to: odds against
+    a target nobody wrote are not an answer to anything, so an unreadable one
+    drops the simulation and says so.
+    :param text: Reads one option, stripped
+    :param problems: Where an unusable value is named
+    :return: The target, or None when there is none to use
+    :rtype: float | None
+    """
+
+    raw: str = text("target_income").lstrip("$").replace(",", "").strip()
+
+    if not raw:
+        return None
+
+    try:
+        target: float = finite(raw)
+
+    except ValueError:
+        problems.append(f"target_income {raw!r} is not a number; no odds projected")
+        return None
+
+    if not 0 < target <= 1e8:
+        problems.append(
+            f"target_income {target:g} is outside 0 to 100,000,000; no odds projected"
+        )
+        return None
+
+    return target
+
+
 def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
     """
     The retirement projection's settings, and what in them could not be used.
@@ -1482,6 +1527,17 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
 
         return value
 
+    def whole(option: str, default: int, low: int, high: int) -> int:
+        value: float = number(option, default, low, high)
+
+        if value != int(value):
+            problems.append(
+                f"{option} {value:g} is not a whole number; using {default}"
+            )
+            return default
+
+        return int(value)
+
     promotions, refused = _promotions(raw=text("promotions"))
     problems.extend(f"unreadable promotions line, skipped: {r!r}" for r in refused)
     disability, medical_on, tdrl = _medical(
@@ -1504,6 +1560,11 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
             disability_percent=disability,
             medical_retire_on=medical_on,
             tdrl=tdrl,
+            target_income=_target(text=text, problems=problems),
+            volatility_percent=number("volatility_percent", 15.0, 0.0, 100.0),
+            inflation_percent=number("inflation_percent", 2.5, -10.0, 25.0),
+            years_in_retirement=whole("years_in_retirement", 30, 1, 80),
+            simulations=whole("simulations", 5000, 100, 100_000),
         ),
         problems,
     )

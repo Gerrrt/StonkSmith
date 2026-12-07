@@ -117,6 +117,7 @@ exclude_accounts =
     manual / Kid Trump Account
 disability_percent = 40
 medical_retire_on = {medical_on}
+target_income = 55000
 """
 
 
