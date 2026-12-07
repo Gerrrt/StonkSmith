@@ -38,7 +38,7 @@
 $ uv run stonksmith --help
 usage: stonksmith [-h] [--verbose] [--debug] [--quiet] [--no-sheet]
                   [--version]
-                  {ally,manual,schwab529plan,snaptrade,tsp} ...
+                  {ally,manual,monarch,schwab529plan,snaptrade,tsp} ...
 
 ==================================================
 __ _               _     __           _ _   _
@@ -57,9 +57,10 @@ Codename: Frodo Baggins
 Brokers:
   Available Brokers
 
-  {ally,manual,schwab529plan,snaptrade,tsp}
+  {ally,manual,monarch,schwab529plan,snaptrade,tsp}
     ally                Brokerage accounts at https://live.invest.ally.com
     manual              Accounts you can see but cannot scrape, valued from published prices
+    monarch             Accounts Monarch Money aggregates, via its official MCP connector
     schwab529plan       College Savings Account at https://www.schwab529plan.com
     snaptrade           Every brokerage connected through https://snaptrade.com
     tsp                 Thrift Savings Plan, valued from published share prices
@@ -339,16 +340,17 @@ uv run stonksmith schwab529plan -M schwab529plan -id 1
 
 ### Brokers
 
-Five brokers ship, and they do not work alike — one needs you to sign in by
-hand every time, one needs no credential at all. Four of them have a chapter in
+Six brokers ship, and they do not work alike — one needs you to sign in by
+hand every time, one needs no credential at all. Five of them have a chapter in
 [`docs/brokers.md`](docs/brokers.md) saying what they need and what a run does,
-and this table is the index into it. The fifth is `manual`, which has no login
+and this table is the index into it. The sixth is `manual`, which has no login
 to describe: it values accounts you can see but cannot scrape, from a unit count
 you state in the config and a published price.
 
 | Broker | Shape | What it needs from you |
 | --- | --- | --- |
 | [Ally Invest](docs/brokers.md#ally-invest) | Browser | A manual sign-in **every** scrape — Ally honours no restored session. `--from-prices` revalues between scrapes with no browser at all |
+| [Monarch](docs/brokers.md#monarch) | API | A Monarch Money subscription with the account linked there, and one browser sign-in. Reads Ally Invest unattended, which nothing else here can. Only the accounts you name are synced |
 | [SnapTrade](docs/brokers.md#snaptrade) | API | A free Personal API key, and one browser step per brokerage every few weeks. Covers Schwab, Fidelity, Vanguard and the rest through one key |
 | [Schwab 529](docs/brokers.md#schwab-529) | Scraper | A stored credential. A form post and two page reads — no browser, nothing to expire |
 | [TSP](docs/brokers.md#tsp) | API | Nothing daily. Share prices are published; units come from a quarterly statement or a config line |

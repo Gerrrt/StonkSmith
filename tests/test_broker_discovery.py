@@ -28,7 +28,7 @@ from stonksmith.etc.broker_nav import BrokerNavigator
 from stonksmith.loaders.brokerloader import BrokerLoader
 
 EXPECTED_KEYS = {"path", "dbpath", "nvpath", "argspath"}
-SHIPPED = ("ally", "manual", "schwab529plan", "snaptrade", "tsp")
+SHIPPED = ("ally", "manual", "monarch", "schwab529plan", "snaptrade", "tsp")
 
 
 def _fresh_loader(user_root: Path | None = None) -> BrokerLoader:
