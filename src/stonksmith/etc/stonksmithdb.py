@@ -419,6 +419,41 @@ class StonkSmithDBMenu(cmd.Cmd):
         if failed:
             self.failed = True
 
+    def do_harvest(self, line: str) -> None:
+        """
+        Name losses in taxable accounts, and any purchase that would wash one.
+
+        Config-driven like ``audit``: [TAX] says which accounts are taxable,
+        and every account in the workspace -- an IRA, a 401k, a recurring
+        deposit -- is searched for a purchase in the wash-sale window. No
+        network, no login, no setup and no config write: it is in
+        READ_ONLY_COMMANDS. A report, never a trade.
+
+        Exits non-zero only when a broker could not be read, because its
+        purchases are then invisible, and an invisible purchase is the very
+        wash sale this looks for. A conflict is a finding, not a failure.
+        :param line: Unused
+        :return: None
+        """
+
+        del line
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.harvest import run
+        from stonksmith.etc.portfolio import read_workspace
+
+        lines, failed = run(
+            portfolio=read_workspace(workspace=self.workspace),
+            today=dt.datetime.now(tz=dt.UTC).date(),
+        )
+
+        for text in lines:
+            print(text)
+
+        if failed:
+            self.failed = True
+
     def do_brief(self, line: str) -> None:
         """
         Render what has changed since the last brief, and open it.
@@ -1525,7 +1560,9 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: because the command was "only reading" would be the worse one again. Both
 #: are one-time and leave the data as it was; on a current, private workspace
 #: these commands change no file at all.
-READ_ONLY_COMMANDS: frozenset[str] = frozenset({"stale", "retirement", "audit"})
+READ_ONLY_COMMANDS: frozenset[str] = frozenset(
+    {"stale", "retirement", "audit", "harvest"}
+)
 
 #: Commands that start the way the read-only ones do -- no setup, no config
 #: write -- and keep a state file of their own. `alerts` records what it has
