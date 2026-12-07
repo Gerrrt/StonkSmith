@@ -30,6 +30,9 @@ DEFAULT_HOST_INFO_COLORS: tuple[str, ...] = ("green", "red", "yellow", "cyan")
 #: The expense ratio, in percent, above which the audit names a fund.
 DEFAULT_FEE_FLAG: float = 0.25
 
+#: The smallest loss, in dollars, the harvest report names.
+DEFAULT_HARVEST_FLOOR: float = 100.0
+
 DEFAULT_TSP_PRICE_URL = "https://www.tsp.gov/data/fund-price-history.csv"
 
 #: Where DFAS publishes the military basic pay tables. The four grade families
@@ -951,6 +954,55 @@ def get_fee_flag() -> float:
         return DEFAULT_FEE_FLAG
 
     return flag if flag >= 0 else DEFAULT_FEE_FLAG
+
+
+def get_taxable_accounts() -> list[str]:
+    """
+    The accounts whose gains and losses are taxed as they are realised.
+
+    Stated rather than inferred. No source this tool reads says reliably
+    whether an account is a brokerage or an IRA -- SnapTrade's category is
+    blank for some brokerages, and a scraped portal never says -- and the two
+    wrong guesses are not equally cheap. Calling an IRA taxable would offer a
+    loss to harvest that does not exist; calling a brokerage tax-advantaged
+    only hides one. So nothing is taxable until the operator says so, and the
+    harvest report says that it found nothing to check rather than nothing to
+    harvest.
+
+    One "Source / Account" label per line, the spelling ``exclude_accounts``
+    and ``[ACCOUNTS] aliases`` already use, so a label copied out of either
+    works here. The match is made in ``etc.harvest``, which also accepts the
+    account under its alias and reports a line that matched nothing.
+    :return: Labels, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(section="TAX", option="taxable_accounts", fallback="")
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
+def get_harvest_floor() -> float:
+    """
+    The smallest loss, in dollars, that the harvest report names.
+
+    A position down three dollars is a loss, and selling it is not worth a line
+    or a trade. A hundred by default. Anything unreadable, negative or not
+    finite answers the default rather than raising, on ``get_fee_flag``'s
+    reasoning: a typo here should cost a setting, not the report.
+    :return: The floor, in dollars
+    :rtype: float
+    """
+
+    raw: str = get_config().get(section="TAX", option="min_loss", fallback="")
+
+    try:
+        floor: float = finite(raw) if raw.strip() else DEFAULT_HARVEST_FLOOR
+
+    except ValueError:
+        return DEFAULT_HARVEST_FLOOR
+
+    return floor if floor >= 0 else DEFAULT_HARVEST_FLOOR
 
 
 def get_account_costs() -> tuple[dict[str, float], list[str]]:

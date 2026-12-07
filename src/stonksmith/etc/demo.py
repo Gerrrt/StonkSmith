@@ -6,9 +6,10 @@ demo.py: The whole tool, run against a household that does not exist.
 
 ``uv run stonksmith-demo`` builds a throwaway home directory, fills a workspace
 with ninety days of invented accounts, and runs the read-only commands against
-it -- the morning brief, the freshness check, the allocation and fee audit
-and the retirement projection -- so anyone can see what StonkSmith produces
-without a brokerage login, a Google account or a single real figure.
+it -- the morning brief, the freshness check, the allocation and fee audit,
+the tax-loss harvest finder and the retirement projection -- so anyone can
+see what StonkSmith produces without a brokerage login, a Google account or a
+single real figure.
 
 **Isolation is by HOME, not by flags.** Every path StonkSmith uses is named
 relative to the home directory at import time (etc.paths), so the demo sets
@@ -101,6 +102,10 @@ expense_ratios =
     BND = 0.03
     SPYM = 0.02
 
+[TAX]
+taxable_accounts =
+    demo-brokerage / Individual
+
 [RETIREMENT]
 retire_on = {retire_on}
 plan = brs
@@ -166,6 +171,10 @@ class Position:
     start_price: float
     drift: float
 
+    #: What was paid, as a multiple of the starting price. Below one is a
+    #: gain; above it a loss, which is what gives `harvest` something to find.
+    paid: float = 0.9
+
 
 @dataclass(frozen=True)
 class Account:
@@ -187,7 +196,7 @@ ACCOUNTS: tuple[Account, ...] = (
         positions=(
             Position("VTI", 210.0, 285.0, 0.0004),
             Position("VXUS", 340.0, 64.0, 0.0002),
-            Position("BND", 260.0, 72.0, 0.00005),
+            Position("BND", 260.0, 72.0, 0.00005, paid=1.06),
         ),
     ),
     Account(
@@ -285,8 +294,11 @@ def write_history(workspace: Path, through: dt.date, seed: int = 1776) -> None:
                     price=closes[slot][index],
                     value=round(position.units * closes[slot][index], 2),
                     # Bought below where the walk starts, so the gain columns
-                    # have something to say.
-                    cost_basis=round(position.units * position.start_price * 0.9, 2),
+                    # have something to say -- except the bond fund, bought
+                    # above it, so the harvest report does too.
+                    cost_basis=round(
+                        position.units * position.start_price * position.paid, 2
+                    ),
                     units_as_of=day.isoformat() if account.broker == "tsp" else None,
                 )
                 for slot, position in enumerate(account.positions)
@@ -462,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         run(home, "stonksmithdb brief --no-open", db, "brief", "--no-open"),
         run(home, "stonksmithdb stale", db, "stale"),
         run(home, "stonksmithdb audit", db, "audit"),
+        run(home, "stonksmithdb harvest", db, "harvest"),
     ]
 
     if (home / ".stonksmith" / PAY_PAGE).exists():
