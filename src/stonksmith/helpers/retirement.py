@@ -38,10 +38,21 @@ NDAA (Pub. L. 114-92) that multiplier is the one section 1409 sets, so 2.0%
 under BRS and 2.5% under legacy High-3 -- not a flat 2.5% for everyone, which
 is what a lot of older material still says. A member on the temporary
 disability retired list is paid at least 50% while on it.
+
+**The odds are a Monte Carlo over the same cash flows.** The deterministic
+projection says where the portfolio lands if every year returns exactly the
+average; it cannot say how often the average is not enough. simulate() replays
+the same deposits under random monthly returns, then draws on the portfolio for
+whatever part of a spending target the pension does not cover, and counts the
+paths that last. The pension is the floor: it is paid whatever markets do, so
+only the gap above it is at risk, and a pension that covers the whole target
+makes the odds certain.
 """
 
 import datetime as dt
-from collections.abc import Callable
+import math
+import random
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 #: Months in the High-3 average, by statute.
@@ -361,3 +372,169 @@ def project_balance(
         balance = balance * (1 + rate) + monthly_contribution(month)
 
     return balance
+
+
+#: Paths a simulation runs unless told otherwise. At 5,000 the 95% margin on
+#: any probability is under 1.4 points, and a projection runs in about a second.
+DEFAULT_PATHS = 5000
+
+#: Seed for the generator. Fixed so the same inputs print the same odds every
+#: run: a number that moved a point each night would read as news when it is
+#: only noise.
+DEFAULT_SEED = 1401
+
+
+@dataclass(frozen=True, slots=True)
+class Odds:
+    """What a simulation found, path by path."""
+
+    #: The portfolio on the retirement date on every path, sorted.
+    at_retirement: tuple[float, ...]
+    #: Years each failed path lasted before the gap emptied it, sorted.
+    failed_after: tuple[float, ...]
+    #: Years of retirement each path had to fund.
+    years: int
+
+    @property
+    def paths(self) -> int:
+        """How many paths ran."""
+
+        return len(self.at_retirement)
+
+    @property
+    def probability(self) -> float:
+        """Share of paths that funded the target for every year, 0 to 1."""
+
+        return 1 - len(self.failed_after) / self.paths if self.paths else 0.0
+
+    @property
+    def margin(self) -> float:
+        """
+        Half-width of the 95% interval on probability, from sampling alone.
+
+        It says how much the number would move with another seed. It says
+        nothing about whether the return and volatility assumed are right,
+        which matters far more.
+        """
+
+        p: float = self.probability
+        return 1.96 * math.sqrt(p * (1 - p) / self.paths) if self.paths else 0.0
+
+    def percentile(self, share: float) -> float:
+        """
+        The retirement-day balance that share of paths fell at or below.
+        :param share: 0 to 1, such as 0.1 for the 10th percentile
+        :return: The balance, nearest rank
+        :rtype: float
+        """
+
+        index: int = min(max(math.ceil(share * self.paths) - 1, 0), self.paths - 1)
+        return self.at_retirement[index]
+
+    @property
+    def median_failure(self) -> float | None:
+        """Median years a failed path lasted, or None when none failed."""
+
+        if not self.failed_after:
+            return None
+
+        return self.failed_after[(len(self.failed_after) - 1) // 2]
+
+
+def shortfall(target: float, pension: float) -> float:
+    """
+    The yearly spending the portfolio has to fund once the pension is paid.
+    :param target: Yearly spending wanted, in retirement-date dollars
+    :param pension: Yearly pension from the same date
+    :return: The gap, never negative
+    :rtype: float
+    """
+
+    return max(target - pension, 0.0)
+
+
+def simulate(
+    start: float,
+    deposits: Sequence[float],
+    annual_return: float,
+    volatility: float,
+    gap: float,
+    inflation: float,
+    years: int,
+    paths: int = DEFAULT_PATHS,
+    seed: int = DEFAULT_SEED,
+) -> Odds:
+    """
+    Random returns over the deposits to retirement and the withdrawals after.
+
+    Each month's growth is lognormal, with a log mean of ln(1 + r)/12 - s^2/2
+    and s the annual volatility over root 12. The -s^2/2 is what keeps the
+    *average* path on the deterministic projection: without it the mean runs
+    ahead of project_balance by half the variance a year, and the odds come out
+    rosier than the assumptions they were given.
+
+    Before retirement a month grows and then takes that month's deposit, the
+    order project_balance uses, so zero volatility reproduces it. After, a month
+    grows and then pays a twelfth of the gap, raised by inflation once a year:
+    the target rises with prices and so does a cost-of-living adjusted pension,
+    so the part between them does too. A path fails the month its balance goes
+    below zero.
+
+    Each path draws from its own generator, seeded from the seed and the path's
+    number, so a path's markets do not depend on how early the one before it
+    failed. Two runs that differ only in the gap therefore see the same markets
+    path for path, and a larger pension can only raise the odds, never lower
+    them by luck.
+    :param start: The portfolio today
+    :param deposits: Dollars paid in each month from now to retirement
+    :param annual_return: Mean nominal annual return, in percent
+    :param volatility: Standard deviation of the annual return, in percent
+    :param gap: Yearly withdrawal in the first year of retirement
+    :param inflation: Yearly rise in that withdrawal, in percent
+    :param years: Years of retirement to fund
+    :param paths: How many paths to run
+    :param seed: Seed for the generator
+    :return: What the paths found
+    :rtype: Odds
+    :raises ValueError: on fewer than one path or year, or a return at or below -100%
+    """
+
+    if paths < 1 or years < 1:
+        raise ValueError(f"A simulation needs a path and a year, not {paths}, {years}")
+
+    if annual_return <= -100:
+        raise ValueError(f"An annual return of {annual_return:g}% is not one")
+
+    sigma: float = volatility / 100 / math.sqrt(12)
+    mu: float = math.log(1 + annual_return / 100) / 12 - sigma * sigma / 2
+    draws: list[float] = [
+        gap / 12 * (1 + inflation / 100) ** (month // 12) for month in range(years * 12)
+    ]
+    balances: list[float] = []
+    failures: list[float] = []
+
+    for path in range(paths):
+        # Not a secret and not a key: reproducible market noise is the point,
+        # so the seeded Mersenne Twister is the right generator, not secrets.
+        gauss: Callable[[float, float], float] = random.Random(  # noqa: S311
+            f"{seed}:{path}"
+        ).gauss
+        balance: float = start
+
+        for deposit in deposits:
+            balance = balance * math.exp(gauss(mu, sigma)) + deposit
+
+        balances.append(balance)
+
+        for month, draw in enumerate(draws):
+            balance = balance * math.exp(gauss(mu, sigma)) - draw
+
+            if balance < 0:
+                failures.append((month + 1) / 12)
+                break
+
+    return Odds(
+        at_retirement=tuple(sorted(balances)),
+        failed_after=tuple(sorted(failures)),
+        years=years,
+    )

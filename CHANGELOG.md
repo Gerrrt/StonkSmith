@@ -11,6 +11,16 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb retirement` prints the odds the plan works.** Set
+  `[RETIREMENT] target_income` and it runs a Monte Carlo: the pension comes off
+  the target first, as a floor paid whatever markets do, and random monthly
+  returns decide whether the portfolio funds the rest for `years_in_retirement`,
+  rising with `inflation_percent`. Returns are lognormal with the mean held on
+  the deterministic projection, the seed is fixed so the odds do not move
+  between runs, and each path has its own generator so a larger pension can
+  only raise them. `volatility_percent` and `simulations` tune it. See
+  [*The odds*](docs/retirement.md#the-odds).
+
 - **`stonksmithdb backup` makes encrypted backups, and `backup drill` proves
   one restores.** Every workspace's databases and the config go into one
   archive, encrypted with age (through the new `pyrage` dependency) to the

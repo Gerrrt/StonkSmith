@@ -442,7 +442,9 @@ uv run stonksmithdb retirement
 ```
 
 Set `[RETIREMENT] retire_on` first. Add `disability_percent` to set a medical
-retirement beside it. What it computes, and every assumption it prints, is
+retirement beside it, and `target_income` to turn the projection into odds: a
+Monte Carlo that counts the pension as a floor and asks how often the portfolio
+funds the rest. What it computes, and every assumption it prints, is
 [`docs/retirement.md`](docs/retirement.md).
 
 See the mix across every account at once, one index held under several tickers,

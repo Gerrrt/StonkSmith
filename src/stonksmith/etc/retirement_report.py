@@ -48,6 +48,7 @@ from stonksmith.helpers.dfas import (
 from stonksmith.helpers.retirement import (
     HIGH_THREE_MONTHS,
     MedicalPension,
+    Odds,
     Pension,
     Promotion,
     add_months,
@@ -57,6 +58,8 @@ from stonksmith.helpers.retirement import (
     medical_pension,
     project_balance,
     project_pension,
+    shortfall,
+    simulate,
 )
 from stonksmith.helpers.schedule import posting_dates
 
@@ -848,6 +851,29 @@ class Pricing:
             raise_percent=self.settings.raise_percent,
         )
 
+    def deposits(self, career: Career) -> tuple[list[float], list[dt.date]]:
+        """
+        Every month's deposit from now to a career's retire_on, as a list.
+
+        The same schedule balance() compounds, laid out so the Monte Carlo can
+        replay it under other returns.
+        :param career: The career, ending when the scenario does
+        :return: (dollars per month, months whose TSP deposit could not be priced)
+        :rtype: tuple[list[float], list[dt.date]]
+        """
+
+        paid = Contributions.scheduled(
+            retire_on=career.retire_on,
+            career=career,
+            settings=self.settings,
+            pay_for=self.pay_for,
+            table_year=self.table_year,
+            today=self.today,
+            percent=self.percent,
+        )
+        months: int = working_months(today=self.today, retire_on=career.retire_on)
+        return [paid(month) for month in range(months)], paid.unpriced
+
     def balance(self, start: float, career: Career) -> tuple[float, list[dt.date]]:
         """
         The portfolio on a career's retire_on, contributing until then.
@@ -873,6 +899,98 @@ class Pricing:
             monthly_contribution=paid,
         )
         return balance, paid.unpriced
+
+
+def describe_odds(
+    pension: Pension, start: float, career: Career, pricing: Pricing, report: Report
+) -> None:
+    """
+    Print the odds the portfolio and pension together fund [RETIREMENT] target_income.
+
+    The pension is the floor. It is paid whatever markets do, so the target is
+    first met from it and only the rest -- the shortfall -- is drawn from the
+    portfolio. A pension that covers the whole target leaves nothing at risk,
+    and the line says so instead of running paths that cannot fail.
+    :param pension: The regular projection
+    :param start: Today's portfolio total
+    :param career: The checked career
+    :param pricing: What every scenario is priced with
+    :param report: Where the lines go
+    """
+
+    settings: RetirementSettings = pricing.settings
+    target: float | None = settings.target_income
+
+    if target is None:
+        return
+
+    floor: float = pension.monthly * 12 if pension.eligible else 0.0
+    gap: float = shortfall(target=target, pension=floor)
+    years: int = settings.years_in_retirement
+
+    if not gap:
+        report.say(
+            mark="+",
+            text=(
+                f"The pension alone covers the ${target:,.2f}/yr target from "
+                f"{career.retire_on}, so it holds whatever the markets do."
+            ),
+        )
+        return
+
+    deposits, _ = pricing.deposits(career=career)
+    odds: Odds = simulate(
+        start=start,
+        deposits=deposits,
+        annual_return=settings.return_percent,
+        volatility=settings.volatility_percent,
+        gap=gap,
+        inflation=settings.inflation_percent,
+        years=years,
+        paths=settings.simulations,
+    )
+    covered: str = (
+        f"the pension covers ${floor:,.2f} of it"
+        if floor
+        else "there is no pension at that date"
+    )
+    report.say(
+        mark="*",
+        text=(
+            f"Monte Carlo, {odds.paths:,} paths at {settings.return_percent:g}%/yr "
+            f"with {settings.volatility_percent:g}% volatility: a "
+            f"${target:,.2f}/yr target from {career.retire_on}; {covered}, so "
+            f"the portfolio funds ${gap:,.2f}/yr, rising "
+            f"{settings.inflation_percent:g}%/yr for {years} years."
+        ),
+    )
+    margin: str = (
+        f" (within {odds.margin * 100:.1f} points from sampling)"
+        if 0 < odds.probability < 1
+        else ""
+    )
+    report.say(
+        mark="+",
+        text=f"Odds the target lasts {years} years: {odds.probability:.1%}{margin}",
+    )
+    report.say(
+        mark="*",
+        text=(
+            f"Portfolio on {career.retire_on}: ${odds.percentile(0.1):,.2f} at the "
+            f"10th percentile, ${odds.percentile(0.5):,.2f} median, "
+            f"${odds.percentile(0.9):,.2f} at the 90th."
+        ),
+    )
+
+    if odds.median_failure is not None:
+        report.say(
+            mark="!",
+            text=(
+                f"Where it falls short, the portfolio runs out after "
+                f"{odds.median_failure:.1f} years at the median, and the pension "
+                "is all that is left."
+            ),
+        )
 
 
 def describe_medical(
@@ -1127,6 +1245,9 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
             else f"Portfolio at a {WITHDRAWAL_PERCENT:g}% withdrawal: "
             f"${drawn:,.2f}/yr (a rule of thumb)"
         ),
+    )
+    describe_odds(
+        pension=pension, start=start, career=career, pricing=pricing, report=report
     )
     describe_medical(
         career=career, regular=pension, start=start, pricing=pricing, report=report
