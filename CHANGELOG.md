@@ -11,6 +11,16 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb alerts` asks for an Ally sign-in once the unit count is a
+  month old.** Ally refuses a saved session, so the scheduled run reprices the
+  units the last `--manual-login` run read, and its As Of is today's close:
+  `stale` never fires, and a deposit since goes unvalued without a word. The
+  new rule reads the units' own stamp and posts once the newest count on an
+  Ally account is older than `[ALERTS] units_days` (30 by default, 0 turns it
+  off). Manual and TSP counts are left alone, because they accrue deposits on
+  their own. See
+  [*Ally on a schedule*](docs/scheduling.md#ally-on-a-schedule-is-a-different-thing-from-ally).
+
 - **`stonksmithdb retirement` prints the odds the plan works.** Set
   `[RETIREMENT] target_income` and it runs a Monte Carlo: the pension comes off
   the target first, as a floor paid whatever markets do, and random monthly

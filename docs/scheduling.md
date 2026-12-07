@@ -131,8 +131,12 @@ Three more things it does not do:
 
 **So Ally has two paths and they are not interchangeable.** The scheduled one keeps a
 number approximately right between sign-ins. The manual one is the only thing that makes
-it right. Put a recurring reminder to run `--manual-login` wherever deposits are already
-tracked; the schedule cannot do it and will not ask.
+it right. **`stonksmithdb alerts` is the reminder.** The priced run's As Of is today's
+close, so `stale` never fires for it; the alert reads the units' own stamp instead, and
+once the newest count on an Ally account is older than `[ALERTS] units_days` (30 by
+default) it posts a banner asking for a `--manual-login` run, held for `repeat_days`
+like every other alert. The sign-in is still a person's job. The alert is what makes
+sure somebody is asked to do it.
 
 ---
 
@@ -426,13 +430,14 @@ the key, not for this agent.
 laptop running a LaunchAgent that is usually nobody: the log is written and the
 night goes on. `stonksmithdb alerts` is the last entry because it is the one that
 reaches somebody who is not looking. It reads the same databases and posts one macOS
-notification when any of four things is true:
+notification when any of five things is true:
 
 | Rule | Fires when | Configured by |
 | --- | --- | --- |
 | Portfolio move | the total moved at least `portfolio_move`% between its two latest dates on the `Net Worth` axis | `[ALERTS] portfolio_move`, 3 |
 | Position move | one position's **price** moved at least `position_move`% between its two latest snapshots | `[ALERTS] position_move`, 10 |
 | Stale account | the same rule as `stale`, over `stale_days` | `[ALERTS] stale_days`, 7 |
+| Ally units unconfirmed | an Ally account's newest unit count is older than `units_days`, so the nightly `--from-prices` run is repricing a count no sign-in has checked | `[ALERTS] units_days`, 30 |
 | Allocation drift | a targeted class sits more than the band from its target | `[ALLOCATION] targets` and `drift_band` |
 
 A database that would not open is an alert too, and fails the run as it does for

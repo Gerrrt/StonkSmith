@@ -602,7 +602,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         Post a notification when anything in the databases is worth one.
 
         Reads the databases and nothing else, like `stale` and `brief`, then
-        applies the four rules in etc/alerts.py. What is posted is recorded so a
+        applies the five rules in etc/alerts.py. What is posted is recorded so a
         standing condition is posted once a window rather than every night --
         which is why it writes a state file and is in STATE_ONLY_COMMANDS rather
         than READ_ONLY_COMMANDS.

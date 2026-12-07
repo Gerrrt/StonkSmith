@@ -1592,6 +1592,9 @@ class AlertSettings:
     position_move: float = 10.0
     #: Days without a fresh As Of before an account is reported.
     stale_days: int = 7
+    #: Days a signed-in unit count may age before a sign-in is asked for; 0
+    #: disables. Only for brokers whose count a scheduled run cannot refresh.
+    units_days: int = 30
     #: Whether to report asset classes outside the drift band.
     drift: bool = True
     #: Days a still-true alert stays quiet after it was posted; 0 never holds.
@@ -1668,6 +1671,7 @@ def get_alerts() -> tuple[AlertSettings, list[str]]:
             portfolio_move=number("portfolio_move", default.portfolio_move, 100.0),
             position_move=number("position_move", default.position_move, 100.0),
             stale_days=int(number("stale_days", default.stale_days, 3650.0)),
+            units_days=int(number("units_days", default.units_days, 3650.0)),
             drift=flag("drift", default.drift),
             repeat_days=int(number("repeat_days", default.repeat_days, 3650.0)),
             notify=notify,
