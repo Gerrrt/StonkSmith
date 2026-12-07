@@ -21,6 +21,19 @@ the two disagree.
   only raise them. `volatility_percent` and `simulations` tune it. See
   [*The odds*](docs/retirement.md#the-odds).
 
+- **`stonksmithdb harvest` finds losses worth harvesting, and the purchases
+  that would wash them.** It names positions at a loss in the accounts listed
+  under the new `[TAX] taxable_accounts`, above `[TAX] min_loss` dollars, split
+  short- and long-term by lots rebuilt first in first out where the recorded
+  movements account for every unit held. Then it searches *every* account for
+  what would make a sale today a wash sale: a purchase of the same symbol in
+  the last 30 days, a dividend reinvested there in the last year, or a monthly
+  purchase that `[MANUAL] contributions` or `[TSP]` schedules. A conflict in a
+  tax-advantaged account says the loss would be lost for good (Rev. Rul.
+  2008-5). A different fund following the same `[ALLOCATION] tracks` index is a
+  caution, not a conflict. It is a read-only command, never trades, and the
+  demo runs it. See [*The tax-loss harvesting finder*](docs/harvest.md).
+
 - **`stonksmithdb backup` makes encrypted backups, and `backup drill` proves
   one restores.** Every workspace's databases and the config go into one
   archive, encrypted with age (through the new `pyrage` dependency) to the

@@ -67,7 +67,9 @@ class ReadOnlyCommands(unittest.TestCase):
         conf.write_text("# the operator's own note\n" + "\n".join(lines) + "\n")
 
     def test_each_read_only_command_writes_nothing(self) -> None:
-        self.assertEqual(READ_ONLY_COMMANDS, {"stale", "retirement", "audit"})
+        self.assertEqual(
+            READ_ONLY_COMMANDS, {"stale", "retirement", "audit", "harvest"}
+        )
 
         for command in sorted(READ_ONLY_COMMANDS):
             with self.subTest(command=command):

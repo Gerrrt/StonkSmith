@@ -36,7 +36,9 @@ shell, which is what a crontab calls — see
 [*The freshness step*](scheduling.md#the-freshness-step-is-the-one-that-catches-silence)
 for why `stale` exists.
 `retirement` reads the workspace too, for the portfolio half of a pension
-projection. Neither runs setup or writes the config file; like every reader,
+projection, and `audit` and `harvest` read it for the allocation audit and
+the [tax-loss harvesting finder](harvest.md). None of them runs setup or writes the
+config file; like every reader,
 opening a database still applies a pending migration and tightens a file looser
 than `0600`. See [`retirement.md`](retirement.md).
 

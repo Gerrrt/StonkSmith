@@ -139,8 +139,8 @@ uv run stonksmith-demo
 
 That builds a throwaway home directory, fills it with ninety days of an invented
 household's accounts (a brokerage, a TSP, a 529 and a child's Trump Account), and
-runs the morning brief, the freshness check, the allocation and fee audit and
-the retirement projection against it. It points `HOME` at that directory for every step, so it never reads
+runs the morning brief, the freshness check, the allocation and fee audit, the
+tax-loss harvest finder and the retirement projection against it. It points `HOME` at that directory for every step, so it never reads
 or writes your own `~/.stonksmith`. Pass `--out DIR` to keep it somewhere
 specific; the path to the rendered brief is printed at the end.
 
@@ -456,6 +456,17 @@ uv run stonksmithdb audit
 
 It reads `[ALLOCATION]` and `[FEES]`; [`docs/audit.md`](docs/audit.md) is the
 detail.
+
+Find losses in your taxable accounts worth harvesting, and every purchase in *any*
+account — an IRA reinvesting a dividend, a recurring deposit — that would make
+selling one a wash sale:
+
+```bash
+uv run stonksmithdb harvest
+```
+
+Name the taxable accounts under `[TAX] taxable_accounts` first. It reports and never
+trades; [`docs/harvest.md`](docs/harvest.md) has the rules it checks.
 
 Back up every workspace, encrypted to a key that does not live on this machine,
 and prove the backup restores:
