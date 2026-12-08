@@ -474,6 +474,19 @@ uv run stonksmithdb harvest
 Name the taxable accounts under `[TAX] taxable_accounts` first. It reports and never
 trades; [`docs/harvest.md`](docs/harvest.md) has the rules it checks.
 
+Hand the portfolio to [Wealthfolio](https://wealthfolio.app/) for charts and
+history, without making StonkSmith a Wealthfolio plugin:
+
+```bash
+uv run stonksmithdb wealthfolio
+```
+
+This writes one Holdings-mode snapshot per account, with cash as a `$CASH` row so
+the totals match, and a Transactions-mode log for each account that has movements.
+The files go in an owner-only directory, and you import them with Wealthfolio's
+CSV importer. [`docs/wealthfolio.md`](docs/wealthfolio.md) explains when the log
+is safe to use and how each movement type is mapped.
+
 Back up every workspace, encrypted to a key that does not live on this machine,
 and prove the backup restores:
 

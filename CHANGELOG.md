@@ -11,6 +11,28 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb wealthfolio` writes the portfolio as CSV files that
+  Wealthfolio imports.** StonkSmith stays the engine and Wealthfolio becomes the
+  dashboard, with no plugin and no network call. Each account gets a
+  Holdings-mode snapshot (`date,symbol,quantity,avgCost,currency`), with the
+  balance beyond its positions as a `$CASH` row so the totals match. Each account
+  with movements also gets a Transactions-mode log. A reinvestment is a plain
+  `BUY`, because the source already reports the cash dividend. Types are matched
+  by whole word with tax and fees first, and a stock dividend, split or transfer
+  is left out and counted rather than guessed. Files are `0600` in a `0700`
+  directory, opened with `O_NOFOLLOW`, and the printout states no dollar figure.
+  See [`docs/wealthfolio.md`](docs/wealthfolio.md).
+
+- **`stonksmithdb retirement` prints odds for the medical retirement too.**
+  With `disability_percent` and `target_income` both set, the medical pension
+  becomes the floor for its own Monte Carlo, printed beside the regular odds.
+  The two are run to the same end (`retire_on` plus `years_in_retirement`, so
+  an earlier medical date funds more years), on the same target restated in
+  the medical date's dollars, and under the same market in the same calendar
+  month, so the difference between them is the plan rather than the dice.
+  `simulate()` takes a horizon in months for it. See
+  [*Odds for a medical retirement*](docs/retirement.md#odds-for-a-medical-retirement).
+
 - **A `monarch` broker reads accounts Monarch Money aggregates, through
   Monarch's official MCP connector.** Written for Ally Invest, which nothing
   else here reads unattended. Sign in once with `--sign-in` (OAuth with PKCE

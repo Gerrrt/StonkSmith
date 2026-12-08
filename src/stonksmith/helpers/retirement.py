@@ -46,7 +46,9 @@ the same deposits under random monthly returns, then draws on the portfolio for
 whatever part of a spending target the pension does not cover, and counts the
 paths that last. The pension is the floor: it is paid whatever markets do, so
 only the gap above it is at risk, and a pension that covers the whole target
-makes the odds certain.
+makes the odds certain. A medical retirement runs the same simulation on its
+own pension, to the regular plan's end, so draw k is month k from today in
+both runs and the two see the same markets.
 """
 
 import datetime as dt
@@ -392,8 +394,10 @@ class Odds:
     at_retirement: tuple[float, ...]
     #: Years each failed path lasted before the gap emptied it, sorted.
     failed_after: tuple[float, ...]
-    #: Years of retirement each path had to fund.
-    years: int
+    #: Years of retirement each path had to fund. Whole unless the run was
+    #: given a horizon in months, as a medical retirement carried to the
+    #: regular plan's end is.
+    years: float
 
     @property
     def paths(self) -> int:
@@ -463,6 +467,7 @@ def simulate(
     years: int,
     paths: int = DEFAULT_PATHS,
     seed: int = DEFAULT_SEED,
+    months: int | None = None,
 ) -> Odds:
     """
     Random returns over the deposits to retirement and the withdrawals after.
@@ -484,7 +489,10 @@ def simulate(
     number, so a path's markets do not depend on how early the one before it
     failed. Two runs that differ only in the gap therefore see the same markets
     path for path, and a larger pension can only raise the odds, never lower
-    them by luck.
+    them by luck. The same holds across two runs with different deposits: draw
+    k on a path is month k from today in both, whichever phase it falls in, so
+    a medical retirement and a regular one see the same market in the same
+    calendar month, and the difference in their odds is the plan, not the dice.
     :param start: The portfolio today
     :param deposits: Dollars paid in each month from now to retirement
     :param annual_return: Mean nominal annual return, in percent
@@ -494,12 +502,16 @@ def simulate(
     :param years: Years of retirement to fund
     :param paths: How many paths to run
     :param seed: Seed for the generator
+    :param months: Months of retirement to fund, in place of years x 12, for a
+        horizon that is not whole years
     :return: What the paths found
     :rtype: Odds
     :raises ValueError: on fewer than one path or year, or a return at or below -100%
     """
 
-    if paths < 1 or years < 1:
+    horizon: int = years * 12 if months is None else months
+
+    if paths < 1 or horizon < 12:
         raise ValueError(f"A simulation needs a path and a year, not {paths}, {years}")
 
     if annual_return <= -100:
@@ -508,7 +520,7 @@ def simulate(
     sigma: float = volatility / 100 / math.sqrt(12)
     mu: float = math.log(1 + annual_return / 100) / 12 - sigma * sigma / 2
     draws: list[float] = [
-        gap / 12 * (1 + inflation / 100) ** (month // 12) for month in range(years * 12)
+        gap / 12 * (1 + inflation / 100) ** (month // 12) for month in range(horizon)
     ]
     balances: list[float] = []
     failures: list[float] = []
@@ -536,5 +548,5 @@ def simulate(
     return Odds(
         at_retirement=tuple(sorted(balances)),
         failed_after=tuple(sorted(failures)),
-        years=years,
+        years=horizon / 12,
     )
