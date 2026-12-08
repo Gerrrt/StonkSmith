@@ -281,7 +281,10 @@ In place:
 A full assessment against the threat model is in
 [`docs/pentest-report.md`](docs/pentest-report.md). The seeded parser fuzzer
 behind it is `scripts/fuzz_parsers.py`, and it writes nothing and needs no
-network, so it can be re-run at any time.
+network, so it can be re-run at any time. The follow-up,
+[`docs/fuzzing-and-sast.md`](docs/fuzzing-and-sast.md), adds a coverage-guided
+harness (`scripts/fuzz_coverage.py`, run with `uv run --with atheris`) and the
+project's Semgrep rules (`scripts/semgrep.yml`). Neither needs the network.
 
 Not in place, and worth knowing: there is no secret scanning in CI. Dependabot's
 *security* updates are on, but those only fire once an advisory exists, and the

@@ -557,7 +557,10 @@ def _read_state(path: Path) -> dict[str, dict[str, str]]:
     try:
         loaded: object = json.loads(path.read_text(encoding="utf-8"))
 
-    except OSError, ValueError:
+    # RecursionError is json refusing nesting too deep for its stack; it is
+    # not a ValueError, and this file is promised to read as nothing posted
+    # whatever it holds.
+    except OSError, ValueError, RecursionError:
         return {}
 
     if not isinstance(loaded, dict):

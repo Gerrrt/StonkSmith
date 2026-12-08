@@ -459,7 +459,8 @@ class AllyModule:
                     # snapshots it has itself been adding to.
                     holdings=tuple(
                         replace(holding, units_as_of=timestamp)
-                        for holding in account.get("Holdings") or ()
+                        # A list this module built (see _row), never None.
+                        for holding in account.get("Holdings", ())
                     ),
                 )
 

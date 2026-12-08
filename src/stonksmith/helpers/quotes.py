@@ -85,7 +85,11 @@ def _series(payload: str) -> Any:
     try:
         chart: Any = json.loads(s=payload)[CHART_ROOT]
 
-    except (ValueError, KeyError, TypeError) as e:
+    # RecursionError: how json refuses an array nested past its stack guard.
+    # It is not a ValueError, so a feed answering "[[[[..." in a hundred
+    # kilobytes escaped the one exception every caller catches, and the manual
+    # broker lost every account's valuation over one symbol's quote.
+    except (ValueError, KeyError, TypeError, RecursionError) as e:
         raise QuotesUnavailable(
             f"the price feed did not answer with a chart ({e})"
         ) from e
@@ -97,7 +101,8 @@ def _series(payload: str) -> Any:
     if chart.get("error"):
         raise QuotesUnavailable(f"the price feed reported: {chart['error']}")
 
-    results: Any = chart.get("result") or []
+    # Type-checked on the next line, which is what the rule asks for.
+    results: Any = chart.get("result") or []  # nosemgrep: untrusted-or-empty-iteration
 
     if not isinstance(results, list) or not results:
         raise QuotesUnavailable("the price feed returned no series for that symbol")

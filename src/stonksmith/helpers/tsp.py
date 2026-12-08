@@ -153,7 +153,31 @@ def fund_prices(text: str) -> dict[dt.date, dict[str, float]]:
 
     prices: dict[dt.date, dict[str, float]] = {}
 
-    for row in csv.DictReader(f=io.StringIO(initial_value=text)):
+    try:
+        _read_prices(text=text, into=prices)
+
+    # A lone carriage return outside quotes, or a field past csv's size limit:
+    # either way the file is not the one tsp.gov publishes. Raised out of here,
+    # it skipped the broker's own "parsed to no rows" report and ended the run
+    # with a traceback; nothing is the answer the caller already handles. Not
+    # the rows read so far -- a file broken part-way is no basis for a mark.
+    except csv.Error:
+        return {}
+
+    return prices
+
+
+def _read_prices(text: str, into: dict[dt.date, dict[str, float]]) -> None:
+    """
+    The body of :func:`fund_prices`, which owns the one exception it can raise.
+    :param text: The CSV as published
+    :param into: Where each priced date goes
+    :raises csv.Error: When the text is not CSV the reader can follow
+    """
+
+    # newline="": the csv module's own documented requirement, so a CRLF file
+    # reads as rows rather than as fields carrying a carriage return.
+    for row in csv.DictReader(f=io.StringIO(initial_value=text, newline="")):
         stamp: str = (row.get(DATE_COLUMN) or "").strip()
 
         if not stamp:
@@ -174,9 +198,7 @@ def fund_prices(text: str) -> dict[dt.date, dict[str, float]]:
                 day_prices[fund] = value
 
         if day_prices:
-            prices[day] = day_prices
-
-    return prices
+            into[day] = day_prices
 
 
 def price_on(

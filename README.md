@@ -156,6 +156,10 @@ specific; the path to the rendered brief is printed at the end.
   component. [`docs/pentest-report.md`](docs/pentest-report.md) tests it: a
   seeded fuzzer and a manual review found six issues, each fixed with a
   regression test that fails without its fix.
+  [`docs/fuzzing-and-sast.md`](docs/fuzzing-and-sast.md) goes deeper:
+  coverage-guided fuzzing with Atheris, Hypothesis properties in CI, and
+  Semgrep rules written from each crash to find its variants. That pass found
+  nine more issues, and each is fixed the same way.
 - **Secrets in the OS keyring, data owner-only.** Credentials never touch the
   databases or config. Every file StonkSmith writes is `0600`, every directory
   `0700`, and the rendered brief carries a `default-src 'none'`
@@ -712,6 +716,8 @@ Current safeguards:
 trust boundaries to those controls, STRIDE by component.
 [`docs/pentest-report.md`](docs/pentest-report.md) is a security assessment
 against that model, with findings, fixes and retests.
+[`docs/fuzzing-and-sast.md`](docs/fuzzing-and-sast.md) follows it with
+coverage-guided fuzzing and static analysis of the parts added since.
 
 [`SECURITY.md`](SECURITY.md) is the full account, including the risks this
 project accepts rather than solves — the CDP debugging port, and what a rebuilt

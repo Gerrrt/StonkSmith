@@ -25,8 +25,10 @@ is why it lives in ``etc`` rather than inside the broker.
 * A non-HTTPS endpoint anywhere in discovery. Metadata names the token endpoint
   the refresh token is posted to; an ``http://`` one would put a long-lived
   credential on the wire in clear.
-* An authorization server whose metadata names a different ``issuer`` from the
-  one it was fetched as (RFC 8414 section 3.3). Otherwise a protected resource
+* Protected-resource metadata that names a different ``resource`` from the one
+  it was fetched for (RFC 9728 section 3.3), and an authorization server whose
+  metadata names a different ``issuer`` from the one it was fetched as (RFC 8414
+  section 3.3). Otherwise a protected resource
   could point the sign-in at a server that impersonates another.
 * A callback whose ``state`` does not match, compared in constant time, and any
   callback on a path other than the registered one.
@@ -41,12 +43,13 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import secrets
 import threading
 import time
 import urllib.parse
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Protocol
 
@@ -106,14 +109,40 @@ class OAuthState:
         :raises SignInRequired: When the stored text is not a state this wrote
         """
 
+        unreadable = SignInRequired(
+            "The stored sign-in could not be read; sign in again."
+        )
+
         try:
             data: Any = json.loads(text)
-            return cls(**{key: data[key] for key in cls.__slots__ if key in data})
+            state = cls(**{key: data[key] for key in cls.__slots__ if key in data})
 
-        except (ValueError, TypeError) as e:
-            raise SignInRequired(
-                "The stored sign-in could not be read; sign in again."
-            ) from e
+        # RecursionError: json gives up on deep nesting that way, not with a
+        # ValueError, and a keyring entry is not text this process wrote until
+        # it has been checked.
+        except (ValueError, TypeError, RecursionError) as e:
+            raise unreadable from e
+
+        # A field of the wrong type loads and then fails later, at the first
+        # comparison or header it reaches: an expiry of "x" raised TypeError
+        # from expired() on every scheduled run, outside SignInRequired.
+        texts_ok: bool = all(
+            isinstance(getattr(state, key), str)
+            for key in cls.__slots__
+            if key != "expires_at"
+        )
+        expiry: Any = state.expires_at
+
+        if (
+            not texts_ok
+            or isinstance(expiry, bool)
+            or not isinstance(expiry, int | float)
+            or not math.isfinite(expiry)
+        ):
+            raise unreadable
+
+        # JSON has one number type; the field has one too.
+        return replace(state, expires_at=float(expiry))
 
     def expired(self, now: float) -> bool:
         """Whether the access token should be refreshed before use."""
@@ -153,13 +182,31 @@ def _json(response: httpx.Response, what: str) -> dict[str, Any]:
     try:
         body: Any = response.json()
 
-    except ValueError as e:
+    # RecursionError is how json refuses nesting too deep for its stack. It is
+    # not a ValueError, and a server choosing it must not end the run with a
+    # traceback instead of this one exception.
+    except (ValueError, RecursionError) as e:
         raise McpError(f"{what} did not return JSON.") from e
 
     if not isinstance(body, dict):
         raise McpError(f"{what} did not return a JSON object.")
 
     return body
+
+
+def _items(value: Any) -> list[Any]:
+    """
+    A JSON array from a server, or nothing.
+
+    ``x or []`` is not this: it passes a number, a string or ``true`` straight
+    through to a ``for`` or an ``in``, which is a TypeError or, for a string, a
+    substring test that reads ``"S256"`` as supporting S256 by accident.
+    :param value: What the server sent where an array belongs
+    :return: It, when it is a list; otherwise an empty one
+    :rtype: list[Any]
+    """
+
+    return value if isinstance(value, list) else []
 
 
 def _well_known(base: str, name: str) -> str:
@@ -232,7 +279,19 @@ def discover(http: httpx.Client, resource: str) -> AuthServer:
         http.get(require_https(metadata_url, "resource metadata URL")),
         "Reading the protected-resource metadata",
     )
-    servers: Any = protected.get("authorization_servers") or []
+
+    # RFC 9728 section 3.3: the metadata must name the very resource it was
+    # fetched for. The URL can come from a 401's challenge, so without this a
+    # challenge pointing at another server's metadata would send the sign-in
+    # to whatever authorization server that one names. Exact, as the RFC
+    # says; Monarch's reads "https://api.monarch.com/mcp", checked 2026-12-08.
+    if protected.get("resource") != resource:
+        raise McpError(
+            "The protected-resource metadata names a different resource from "
+            "the one it was fetched for; refusing it."
+        )
+
+    servers: list[Any] = _items(protected.get("authorization_servers"))
 
     if not servers:
         raise McpError("The server names no authorization server.")
@@ -265,7 +324,7 @@ def discover(http: httpx.Client, resource: str) -> AuthServer:
             "registration, which this client needs."
         )
 
-    methods: Any = metadata.get("code_challenge_methods_supported") or []
+    methods: list[Any] = _items(metadata.get("code_challenge_methods_supported"))
 
     if "S256" not in methods:
         raise McpError("The authorization server does not support PKCE S256.")
@@ -279,7 +338,7 @@ def discover(http: httpx.Client, resource: str) -> AuthServer:
             str(metadata.get("token_endpoint") or ""), "token endpoint"
         ),
         registration_endpoint=require_https(registration, "registration endpoint"),
-        scopes=tuple(str(s) for s in protected.get("scopes_supported") or ()),
+        scopes=tuple(str(s) for s in _items(protected.get("scopes_supported"))),
     )
 
 
@@ -302,7 +361,6 @@ def _state_from_tokens(
     if not access:
         raise McpError("The token response carried no access token.")
 
-    lifetime: Any = tokens.get("expires_in")
     refresh: str = str(tokens.get("refresh_token") or "") or (
         previous.refresh_token if previous else ""
     )
@@ -310,9 +368,36 @@ def _state_from_tokens(
     return OAuthState(
         access_token=access,
         refresh_token=refresh,
-        expires_at=time.time() + float(lifetime) if lifetime else 0.0,
+        expires_at=_expiry(lifetime=tokens.get("expires_in"), now=time.time()),
         **fields,
     )
+
+
+def _expiry(lifetime: Any, now: float) -> float:
+    """
+    When a token lapses, from the ``expires_in`` a token response carried.
+
+    ``float()`` took the server's word for it: ``"soon"`` raised ValueError out
+    of a refresh, which promises SignInRequired or McpError, and ``"inf"`` or
+    ``1e400`` stored a token that never expires, so it was never refreshed
+    ahead of time again. Anything but a positive finite number of seconds reads
+    as "the server did not say", which is the 0 the state already allows.
+    :param lifetime: The ``expires_in`` value, of whatever type it arrived as
+    :param now: The current Unix time
+    :return: Unix seconds, or 0.0 when unknown
+    :rtype: float
+    """
+
+    if isinstance(lifetime, bool) or not isinstance(lifetime, int | float | str):
+        return 0.0
+
+    try:
+        seconds: float = float(lifetime)
+
+    except ValueError, OverflowError:
+        return 0.0
+
+    return now + seconds if math.isfinite(seconds) and seconds > 0 else 0.0
 
 
 class _Callback(BaseHTTPRequestHandler):
@@ -504,7 +589,7 @@ def parse_rpc(response: httpx.Response, request_id: int) -> dict[str, Any]:
 
             try:
                 message: Any = json.loads(data)
-            except ValueError:
+            except ValueError, RecursionError:
                 continue
 
             if isinstance(message, dict) and message.get("id") == request_id:
@@ -531,7 +616,7 @@ def tool_payload(result: dict[str, Any]) -> Any:
     if result.get("isError"):
         text: str = " ".join(
             str(item.get("text") or "")
-            for item in result.get("content") or []
+            for item in _items(result.get("content"))
             if isinstance(item, dict)
         )
         raise McpError(f"The tool reported an error: {text or 'no detail'}")
@@ -539,7 +624,7 @@ def tool_payload(result: dict[str, Any]) -> Any:
     structured: Any = result.get("structuredContent")
     text = "".join(
         str(item.get("text") or "")
-        for item in result.get("content") or []
+        for item in _items(result.get("content"))
         if isinstance(item, dict) and item.get("type") == "text"
     )
 
@@ -548,13 +633,13 @@ def tool_payload(result: dict[str, Any]) -> Any:
     if payload is None:
         try:
             payload = json.loads(text)
-        except ValueError as e:
+        except (ValueError, RecursionError) as e:
             raise McpError("The tool did not return JSON.") from e
 
     while isinstance(payload, dict) and isinstance(payload.get("result"), str):
         try:
             payload = json.loads(payload["result"])
-        except ValueError:
+        except ValueError, RecursionError:
             break
 
     return payload

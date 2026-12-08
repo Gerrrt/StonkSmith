@@ -861,7 +861,8 @@ def _summary_value(worksheet: Any, labels: list[Any], label: str) -> float:
     if not found or not found[0]:
         raise ValueError(f"the cell beside '{label}' is empty")
 
-    return float(found[0][0])
+    # ValueError is this function's documented refusal, caught by its caller.
+    return float(found[0][0])  # nosemgrep: numeric-cast-of-payload-field
 
 
 def _slices_case(worksheet: Any, start: str, heading: str, total: float) -> GuardCase:

@@ -405,7 +405,10 @@ def unpack(blob: bytes) -> tuple[dict[str, bytes], dict[str, object]]:
     try:
         manifest: object = json.loads(raw)
 
-    except ValueError as e:
+    # Not only ValueError: nesting too deep for json's stack raises
+    # RecursionError, and an archive is anyone's to write -- an age recipient
+    # is a public key -- so this has to refuse it like any other bad manifest.
+    except (ValueError, RecursionError) as e:
         raise BackupError(f"manifest is not JSON: {e}") from e
 
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
