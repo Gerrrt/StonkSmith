@@ -164,7 +164,7 @@ class TheArtifactMatchesTheRecord(unittest.TestCase):
 
     def test_the_launchd_runner_makes_the_same_run(self) -> None:
         # A third copy of the schedule, for the platform where cron is the wrong
-        # tool -- two steps read the login keychain, which a cron job cannot
+        # tool -- three steps read the login keychain, which a cron job cannot
         # see. Same commands in the same order, or the two schedules quietly
         # stop being the same nightly run and only one of them gets maintained.
         self.assertEqual(

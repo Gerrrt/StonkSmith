@@ -2,7 +2,7 @@
 # The nightly run, as one script, for launchd.
 #
 # scripts/stonksmith.cron is the same schedule for cron. Both exist because on
-# macOS cron is the wrong one: two of these nine steps read a secret from the
+# macOS cron is the wrong one: three of these nine steps read a secret from the
 # login keychain, and a cron job runs outside the GUI session, where that
 # keychain is not visible. The secret comes back empty rather than erroring, so
 # SnapTrade reports no consumer key and Schwab 529 fails a login as though the
@@ -71,7 +71,10 @@ run() {
 run uv run stonksmith tsp -M tsp --no-sheet --quiet
 run uv run stonksmith snaptrade -M snaptrade --no-sheet --quiet
 run uv run stonksmith schwab529plan -M schwab529plan -id 1 --no-sheet --quiet
-run uv run stonksmith ally -M ally --from-prices --no-sheet --quiet
+# Ally through Monarch's connector rather than `ally --from-prices`: Monarch
+# reads the units fresh, where --from-prices reprices the last signed-in count.
+# One or the other for an account, never both. docs/brokers.md#monarch.
+run uv run stonksmith monarch -M monarch --no-sheet --quiet
 run uv run stonksmithdb sheet
 # After the brokers, so it asks about what is actually held tonight rather than
 # about last night's symbol set. Here and not in the opening run: a fund

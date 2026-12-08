@@ -581,18 +581,17 @@ PATH=/usr/local/bin:/usr/bin:/bin
 30 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith tsp -M tsp --quiet
 35 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith snaptrade -M snaptrade --quiet
 40 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith schwab529plan -M schwab529plan -id 1 --quiet
-45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith ally -M ally --from-prices --quiet
+45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith monarch -M monarch --quiet
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 ```
 
 > [!WARNING]
-> **The `ally` line is not a scrape.** Ally
-> honours no restored session, so `--from-prices` values the account from
-> today's published close and *the units the last signed-in run recorded* —
-> exact arithmetic on a number that goes quietly wrong the moment a deposit
-> lands. It says so on every account it values, and a schedule that mails only
-> on failure will never show anybody that line. Re-run `--manual-login` after a
-> deposit; the schedule cannot, and will not ask.
+> **There is no `ally` line; `monarch` reads Ally.** Ally honours no restored
+> session, so the only schedulable Ally run is `--from-prices`, which values the
+> account from *the units the last signed-in run recorded* and goes quietly
+> wrong at the first deposit. [`monarch`](docs/brokers.md#monarch) reads the same
+> account with current units through Monarch's official connector. Use one or
+> the other for an account, never both.
 
 The sheet goes last, and it reports: `stonksmithdb sheet` exits `0` when the tabs
 were rewritten and `1` when the sheet was unreachable, a tab refused, or a broker

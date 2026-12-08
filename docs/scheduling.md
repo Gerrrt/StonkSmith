@@ -197,9 +197,7 @@ than preferences:
   thrown away by the next one, and Sheets has a write quota per minute: spaced out across
   a crontab that is merely waste, but run back to back — which is what the launchd runner
   further down does — Google refuses the last one, the only one that mattered, with
-  `[429] Quota exceeded for quota metric 'Write requests'`. It is a no-op on the `ally`
-  entry, whose `--from-prices` path returns before it would sync, and is there so all four
-  broker lines read alike.
+  `[429] Quota exceeded for quota metric 'Write requests'`.
 
 Markets close at 16:00 ET; these run after the close, on weekdays only.
 
@@ -209,7 +207,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 30 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith tsp -M tsp --no-sheet --quiet
 35 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith snaptrade -M snaptrade --no-sheet --quiet
 40 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith schwab529plan -M schwab529plan -id 1 --no-sheet --quiet
-45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith ally -M ally --from-prices --no-sheet --quiet
+45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith monarch -M monarch --no-sheet --quiet
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
@@ -217,8 +215,13 @@ PATH=/usr/local/bin:/usr/bin:/bin
 57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
 ```
 
-**The `ally` line is `--from-prices`, which is a repriced stale unit count rather than a
-scrape, and that is the point of the file.** Nor is there a `fidelity` line: the broker
+**There is no `ally` line: the `monarch` line reads Ally instead.** Ally honours no
+restored session, so the only schedulable Ally run was `--from-prices`, a repriced stale
+unit count; [`monarch`](brokers.md#monarch) reads the same account with current units
+through Monarch's official connector. One or the other for an account, never both. If
+Ally is not linked in Monarch, put `ally -M ally --from-prices --no-sheet --quiet` back in
+that slot, and see [*Ally on a schedule*](#ally-on-a-schedule-is-a-different-thing-from-ally).
+Nor is there a `fidelity` line: the broker
 went at 1.0, and a workspace that still has its database wants the move above rather than
 an entry here. Neither is an oversight to be corrected by adding a line.
 
@@ -262,10 +265,9 @@ run that would have told you is the one `--quiet` silenced.
   connection. `scripts/snaptrade_register.py status` is the check.
 - **`schwab529plan`** — the credential actually stored, and `-id 1` actually being its
   id. `uv run stonksmithdb`, broker `schwab529plan`, then `add creds`.
-- **`ally`** — **a `--manual-login` run must have happened first.** This is the one that
-  bites, because `--from-prices` reads units out of the database: against one no
-  signed-in run has written it refuses and exits `1`, so an unseeded install fails every
-  night rather than once.
+- **`monarch`** — the account named under `[MONARCH] accounts`, and one `--sign-in` run
+  by hand. This is the one that bites: with no account named, or nobody signed in, it
+  exits `1`, so an unfinished setup fails every night rather than once.
 - **the sheet** — the spreadsheet reachable and authorized. It creates its own tabs.
 
 And two standing facts a schedule cannot state for itself. Where one account is
@@ -276,14 +278,14 @@ account*](brokers.md#when-two-brokers-can-reach-the-same-account). And a SnapTra
 connection expires every few weeks, which surfaces as accounts quietly going missing
 from a run rather than as an error.
 
-### On macOS, cron is the wrong tool for two of these entries
+### On macOS, cron is the wrong tool for three of these entries
 
 **Everything above assumes a scheduler whose jobs can read the OS keyring. On
-macOS a cron job cannot**, and the two entries that need one fail in a way that
+macOS a cron job cannot**, and the three entries that need one fail in a way that
 does not look like the reason.
 
-`snaptrade` reads its consumer key from the login keychain, and `schwab529plan`
-reads its stored credential from it. A cron job runs outside the GUI login
+`snaptrade` reads its consumer key from the login keychain, `schwab529plan` reads its
+stored credential from it, and `monarch` reads its OAuth tokens from it. A cron job runs outside the GUI login
 session, and the login keychain is not visible there — so the lookup does not
 error, it comes back **empty**. Observed on 2026-08-11, from a cron entry, on a
 machine where the same command works by hand:
