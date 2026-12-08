@@ -134,6 +134,24 @@ the two disagree.
 
 ### Security
 
+- **Coverage-guided fuzzing and static analysis of everything added since the
+  pentest report:** [`docs/fuzzing-and-sast.md`](docs/fuzzing-and-sast.md).
+  Atheris across 18 targets (`scripts/fuzz_coverage.py`), Hypothesis properties
+  in the suite, Bandit, 212 Semgrep community rules, and four project rules
+  (`scripts/semgrep.yml`) written from the crashes to find their variants. It
+  found nine issues, all fixed, each with a test that fails on the old code:
+  - JSON nested deep enough to exhaust the decoder's stack raised
+    `RecursionError` out of the price feed, the MCP client, the stored sign-in,
+    backup manifests and the alert state. Each of those promises a single
+    exception. One bad quote could stop the valuation of every manual account.
+  - A Monarch answer with a number or `true` where a list belongs raised
+    `TypeError` from the client, the broker and the sync. In the holdings loop,
+    that stopped the run partway through writing.
+  - A stored sign-in with an expiry of the wrong type loaded and then failed
+    every run, and a token lifetime of `"inf"` was never renewed early.
+  - A Monarch sync dated in the future passed the staleness check.
+  - A carriage return in the TSP price file, and a brief baseline of the wrong
+    shape, ended the run instead of being reported.
 - **The morning brief carries a Content-Security-Policy** of `default-src
   'none'` with inline styles only, so a value that ever slipped past escaping
   could still run no script, load nothing remote and post no form.

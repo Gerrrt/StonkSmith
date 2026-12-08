@@ -1,0 +1,117 @@
+# Project rules for Semgrep, written from what fuzzing found here.
+#
+# Each rule is one finding generalised: the fuzzer shows a bug exists at one
+# call site, and the rule finds the same shape everywhere else it was written
+# (docs/fuzzing-and-sast.md, "Variant analysis"). They run offline -- the
+# semgrep.dev registry is not needed and not used:
+#
+#   uvx semgrep scan --metrics off --config scripts/semgrep.yml src
+#
+# Clean on src/ when adopted, as the ruff ratchet is: every remaining match
+# carries a `nosemgrep` comment that says why it is safe.
+
+rules:
+  - id: json-decode-misses-recursion-error
+    languages: [python]
+    severity: WARNING
+    message: >-
+      json refuses nesting past its stack guard with RecursionError, which is
+      not a ValueError and is not caught here. A 100 KB "[[[[..." from whoever
+      wrote this input ends the run instead of failing the one call. (FZ-01)
+    metadata:
+      cwe: "CWE-674: Uncontrolled Recursion"
+    patterns:
+      - pattern-either:
+          - pattern: json.loads(...)
+          - pattern: json.load(...)
+          - pattern: $RESPONSE.json()
+      - pattern-either:
+          - pattern-inside: |
+              try:
+                ...
+              except $EXC:
+                ...
+          - pattern-inside: |
+              try:
+                ...
+              except $EXC as $E:
+                ...
+      - pattern-not-inside: |
+          try:
+            ...
+          except (..., RecursionError, ...):
+            ...
+      - pattern-not-inside: |
+          try:
+            ...
+          except (..., RecursionError, ...) as $E:
+            ...
+      - pattern-not-inside: |
+          try:
+            ...
+          except Exception:
+            ...
+      - pattern-not-inside: |
+          try:
+            ...
+          except Exception as $E:
+            ...
+
+  - id: untrusted-or-empty-iteration
+    languages: [python]
+    severity: WARNING
+    message: >-
+      `x.get(k) or []` defaults only a missing or falsy field. A number or
+      `true` goes straight through to the loop or the `in` that follows, as a
+      TypeError -- or, for a string, as a substring test. Check the type:
+      `v if isinstance(v, list) else []`. (FZ-02, FZ-07, FZ-08)
+    metadata:
+      cwe: "CWE-1287: Improper Validation of Specified Type of Input"
+    patterns:
+      - pattern-either:
+          - pattern: $D.get(...) or []
+          - pattern: $D.get(...) or ()
+      - pattern-not-inside: |
+          try:
+            ...
+          except (..., TypeError, ...):
+            ...
+      - pattern-not-inside: |
+          try:
+            ...
+          except (..., TypeError, ...) as $E:
+            ...
+
+  - id: numeric-cast-of-payload-field
+    languages: [python]
+    severity: WARNING
+    message: >-
+      int() or float() of a field read off a payload raises ValueError or
+      OverflowError on a bad value, and float() reads "nan" and "inf" as
+      numbers. Neither is a balance. (FZ-07)
+    metadata:
+      cwe: "CWE-1287: Improper Validation of Specified Type of Input"
+    patterns:
+      - pattern-either:
+          - pattern: int($D.get(...))
+          - pattern: float($D.get(...))
+          - pattern: int($D[$K])
+          - pattern: float($D[$K])
+      - pattern-not-inside: |
+          try:
+            ...
+          except ...:
+            ...
+
+  - id: csv-over-stringio-without-newline
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The csv module needs its text stream opened with newline="". Without it
+      a bare carriage return outside quotes raises csv.Error. (FZ-06)
+    patterns:
+      - pattern-either:
+          - pattern: csv.reader(io.StringIO($T), ...)
+          - pattern: csv.DictReader(io.StringIO($T), ...)
+          - pattern: csv.reader(f=io.StringIO(initial_value=$T), ...)
+          - pattern: csv.DictReader(f=io.StringIO(initial_value=$T), ...)
