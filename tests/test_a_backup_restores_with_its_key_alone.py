@@ -698,7 +698,7 @@ class TheCommandWritesOnlyTheArchive(unittest.TestCase):
         )
 
     def test_backup_adds_one_archive_and_changes_nothing_else(self) -> None:
-        self.assertEqual(STATE_ONLY_COMMANDS, {"alerts", "backup"})
+        self.assertEqual(STATE_ONLY_COMMANDS, {"alerts", "backup", "wealthfolio"})
         before = survey(self.home)
 
         done = self._stonksmithdb("backup")
