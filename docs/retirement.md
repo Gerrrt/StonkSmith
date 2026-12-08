@@ -231,11 +231,54 @@ means a change in the inputs.
 | `target_income` | off | Yearly spending to fund, in `retire_on` dollars |
 | `volatility_percent` | 15 | Standard deviation of the yearly return. Near 10 suits a 60/40 mix |
 | `inflation_percent` | 2.5 | Yearly rise in the gap after retirement |
-| `years_in_retirement` | 30 | How long the portfolio has to fund the gap |
+| `years_in_retirement` | 30 | How long the portfolio has to fund the gap, counted from `retire_on`. A medical run ends on the same date |
 | `simulations` | 5000 | Paths to run, 100 to 100,000 |
 
-The odds use the regular retirement only. A medical retirement is printed
-beside it as before, but has no odds of its own yet.
+### Odds for a medical retirement
+
+With both `disability_percent` and `target_income` set, the medical retirement
+gets odds of its own, printed after its pension and set against the regular
+ones:
+
+```text
+[*] Medical odds run to the regular plan's end, 2060-06, on the same target: $70,000.00/yr in 2030-06-01 dollars is $66,627.01/yr in 2028-06-01 dollars at 2.5% inflation.
+[*] Medical: Monte Carlo, 1,000 paths at 6%/yr with 15% volatility: a $66,627.01/yr target from 2028-06-01; the medical pension covers $45,810.63 of it, so the portfolio funds $20,816.37/yr, rising 2.5%/yr for 32 years.
+[+] Medical: odds the target lasts 32 years: 1.1% (within 0.6 points from sampling)
+[*] Medical: portfolio on 2028-06-01: $142,825.23 at the 10th percentile, $175,155.73 median, $220,802.80 at the 90th.
+[!] Medical: where it falls short, the portfolio runs out after 9.3 years at the median, and the medical pension is all that is left.
+[*] Odds against regular: 1.1% medical, 39.6% regular, the same markets month for month.
+```
+
+Every figure above is synthetic. Three things are held fixed, so the two
+percentages differ only because the plans do:
+
+- **The same end.** The medical run lasts until the regular plan's end,
+  `retire_on` plus `years_in_retirement`, not for `years_in_retirement` from its
+  own date. A retirement two years sooner funds two more years. That is the
+  real cost of starting early, and giving each plan the same 30 years would
+  hide it.
+- **The same target.** `target_income` is in `retire_on` dollars. The medical
+  run restates it in the medical date's dollars at `inflation_percent`, and then
+  raises it each year the same way, so both plans ask for the same spending in
+  the same year.
+- **The same markets.** Every path draws one return per calendar month from
+  today, from its own fixed seed, whether that month falls before or after a
+  retirement. Month 30 of path 812 has the same return in both runs. A medical
+  retirement identical to the regular one prints identical odds, and a test
+  holds it to that.
+
+The medical pension is the floor, the same way the regular one is. Two limits
+from the section above carry over and matter more here:
+
+- **It is gross retired pay, before any VA offset.** VA compensation that
+  replaces part of it is tax-free and also paid whatever markets do, so the
+  real floor is usually at least as high. It is not modelled.
+- **A TDRL start is held at its TDRL figure for the whole run.** The list ends
+  within three years on a final rating this does not know, so with `tdrl = yes`
+  the odds assume the TDRL pay never changes.
+
+A rating under 30% short of twenty years is severance, which has no pension to
+stand on, so it gets no odds.
 
 Returns here are independent from month to month. Real markets have runs of
 bad years, and the order of returns early in retirement matters most. A
