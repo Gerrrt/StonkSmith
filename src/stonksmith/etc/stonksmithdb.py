@@ -454,6 +454,53 @@ class StonkSmithDBMenu(cmd.Cmd):
         if failed:
             self.failed = True
 
+    def do_wealthfolio(self, line: str) -> None:
+        """
+        Write every account as CSV files Wealthfolio's importer reads.
+
+        ``wealthfolio [<directory>]``: a Holdings-mode snapshot per account,
+        and a Transactions-mode log for each account with movements. The
+        directory defaults to ~/.stonksmith/exports/wealthfolio and is made
+        owner-only. etc/wealthfolio.py has the format and docs/wealthfolio.md
+        the import.
+
+        In STATE_ONLY_COMMANDS: no setup, no config write, and the files it
+        writes are its own. Exits non-zero when a broker could not be read,
+        because the files then add up to less than the portfolio.
+        :param line: An optional directory
+        :return: None
+        """
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.paths import wealthfolio_path
+        from stonksmith.etc.portfolio import read_workspace
+        from stonksmith.etc.wealthfolio import run
+
+        try:
+            words: list[str] = shlex.split(line)
+
+        except ValueError:
+            words = ["", ""]
+
+        if len(words) > 1:
+            print("[-] Usage: wealthfolio [<directory>]")
+            self.failed = True
+            return
+
+        directory: Path = (
+            Path(words[0]).expanduser() if words else Path(wealthfolio_path)
+        )
+        lines, failed = run(
+            portfolio=read_workspace(workspace=self.workspace), directory=directory
+        )
+
+        for text in lines:
+            print(text)
+
+        if failed:
+            self.failed = True
+
     def do_brief(self, line: str) -> None:
         """
         Render what has changed since the last brief, and open it.
@@ -1574,7 +1621,10 @@ READ_ONLY_COMMANDS: frozenset[str] = frozenset(
 #: the workspace a restore writes, a key file -- and it never touches the
 #: config or a live database: each is read through a read-only SQLite URI.
 #: `backup list` and `backup drill` write nothing at all.
-STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts", "backup"})
+#:
+#: `wealthfolio` is the third: it writes CSV files into its own export
+#: directory and nothing else.
+STATE_ONLY_COMMANDS: frozenset[str] = frozenset({"alerts", "backup", "wealthfolio"})
 
 
 def initialize_db(logger: StonkSmithAdapter) -> None:
