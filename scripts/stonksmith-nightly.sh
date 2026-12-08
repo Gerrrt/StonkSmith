@@ -2,14 +2,14 @@
 # The nightly run, as one script, for launchd.
 #
 # scripts/stonksmith.cron is the same schedule for cron. Both exist because on
-# macOS cron is the wrong one: two of these nine steps read a secret from the
+# macOS cron is the wrong one: three of these ten steps read a secret from the
 # login keychain, and a cron job runs outside the GUI session, where that
 # keychain is not visible. The secret comes back empty rather than erroring, so
 # SnapTrade reports no consumer key and Schwab 529 fails a login as though the
 # password were wrong. A LaunchAgent bootstrapped into the GUI session can read
 # it. docs/scheduling.md has the whole story.
 #
-# Two things fall out of being a script rather than nine crontab lines.
+# Two things fall out of being a script rather than ten crontab lines.
 #
 #   The steps run in sequence, so "the sheet after every broker, the freshness
 #   check after the sheet" is what actually happens rather than what staggered
@@ -29,7 +29,7 @@
 #
 # A failing step does not stop the ones after it -- a broker that cannot log in
 # should not cost you the sheet. The script exits non-zero if any step did, so
-# launchd and the log see a failure even when it was the second of nine.
+# launchd and the log see a failure even when it was the second of ten.
 
 set -u
 
@@ -49,7 +49,7 @@ repo=$(CDPATH= cd "$script_dir/.." && pwd)
 cd "$repo" || exit 1
 
 # The check a wrong answer above cannot survive. Cheaper than discovering it
-# from nine identical `uv run` failures.
+# from ten identical `uv run` failures.
 if [ ! -f pyproject.toml ]; then
     echo "Not a StonkSmith checkout: no pyproject.toml in $repo" >&2
     exit 1
@@ -71,7 +71,14 @@ run() {
 run uv run stonksmith tsp -M tsp --no-sheet --quiet
 run uv run stonksmith snaptrade -M snaptrade --no-sheet --quiet
 run uv run stonksmith schwab529plan -M schwab529plan -id 1 --no-sheet --quiet
-run uv run stonksmith ally -M ally --from-prices --no-sheet --quiet
+# Ally through Monarch's connector rather than `ally --from-prices`: Monarch
+# reads the units fresh, where --from-prices reprices the last signed-in count.
+# One or the other for an account, never both. docs/brokers.md#monarch.
+run uv run stonksmith monarch -M monarch --no-sheet --quiet
+# Hand-kept accounts: a configured unit count times today's published close.
+# No login, so nothing to expire; without it their As Of stops at the last
+# time somebody ran it by hand, and `stale` reports them.
+run uv run stonksmith manual -M manual --no-sheet --quiet
 run uv run stonksmithdb sheet
 # After the brokers, so it asks about what is actually held tonight rather than
 # about last night's symbol set. Here and not in the opening run: a fund

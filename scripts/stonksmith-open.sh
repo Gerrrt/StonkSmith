@@ -94,7 +94,14 @@ run() {
 run uv run stonksmith tsp -M tsp --no-sheet --quiet
 run uv run stonksmith snaptrade -M snaptrade --no-sheet --quiet
 run uv run stonksmith schwab529plan -M schwab529plan -id 1 --no-sheet --quiet
-run uv run stonksmith ally -M ally --from-prices --no-sheet --quiet
+# Ally through Monarch's connector rather than `ally --from-prices`: Monarch
+# reads the units fresh, where --from-prices reprices the last signed-in count.
+# One or the other for an account, never both. docs/brokers.md#monarch.
+run uv run stonksmith monarch -M monarch --no-sheet --quiet
+# Hand-kept accounts: a configured unit count times today's published close.
+# No login, so nothing to expire; without it their As Of stops at the last
+# time somebody ran it by hand, and `stale` reports them.
+run uv run stonksmith manual -M manual --no-sheet --quiet
 run uv run stonksmithdb sheet
 
 exit "$status"
