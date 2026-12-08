@@ -903,7 +903,7 @@ class Pricing:
 
 def describe_odds(
     pension: Pension, start: float, career: Career, pricing: Pricing, report: Report
-) -> None:
+) -> Odds | None:
     """
     Print the odds the portfolio and pension together fund [RETIREMENT] target_income.
 
@@ -916,27 +916,66 @@ def describe_odds(
     :param career: The checked career
     :param pricing: What every scenario is priced with
     :param report: Where the lines go
+    :return: What the paths found, or None when no target is set or none ran
+    :rtype: Odds | None
+    """
+
+    target: float | None = pricing.settings.target_income
+
+    if target is None:
+        return None
+
+    return run_odds(
+        yearly_pension=pension.monthly * 12 if pension.eligible else 0.0,
+        target=target,
+        start=start,
+        career=career,
+        pricing=pricing,
+        months=pricing.settings.years_in_retirement * 12,
+        report=report,
+    )
+
+
+def run_odds(
+    yearly_pension: float,
+    target: float,
+    start: float,
+    career: Career,
+    pricing: Pricing,
+    months: int,
+    report: Report,
+    label: str = "",
+) -> Odds | None:
+    """
+    Simulate one scenario against a target and print what the paths found.
+    :param yearly_pension: The pension that scenario pays, the floor; 0 for none
+    :param target: Yearly spending, in that scenario's retirement-date dollars
+    :param start: Today's portfolio total
+    :param career: The career, ending when the scenario does
+    :param pricing: What every scenario is priced with
+    :param months: Months of retirement the gap has to be funded for
+    :param report: Where the lines go
+    :param label: Prefixes each line, such as "Medical", to tell scenarios apart
+    :return: What the paths found, or None when the pension covers the target
+    :rtype: Odds | None
     """
 
     settings: RetirementSettings = pricing.settings
-    target: float | None = settings.target_income
-
-    if target is None:
-        return
-
-    floor: float = pension.monthly * 12 if pension.eligible else 0.0
-    gap: float = shortfall(target=target, pension=floor)
-    years: int = settings.years_in_retirement
+    gap: float = shortfall(target=target, pension=yearly_pension)
+    years: str = _years(months)
+    lead: str = f"{label}: " if label else ""
+    pension_name: str = f"the {label.lower()} pension" if label else "the pension"
 
     if not gap:
         report.say(
             mark="+",
             text=(
-                f"The pension alone covers the ${target:,.2f}/yr target from "
+                f"{pension_name[0].upper()}{pension_name[1:]} alone covers the "
+                f"${target:,.2f}/yr target from "
                 f"{career.retire_on}, so it holds whatever the markets do."
             ),
         )
-        return
+        return None
 
     deposits, _ = pricing.deposits(career=career)
     odds: Odds = simulate(
@@ -946,21 +985,22 @@ def describe_odds(
         volatility=settings.volatility_percent,
         gap=gap,
         inflation=settings.inflation_percent,
-        years=years,
+        years=settings.years_in_retirement,
         paths=settings.simulations,
+        months=months,
     )
     covered: str = (
-        f"the pension covers ${floor:,.2f} of it"
-        if floor
+        f"{pension_name} covers ${yearly_pension:,.2f} of it"
+        if yearly_pension
         else "there is no pension at that date"
     )
     report.say(
         mark="*",
         text=(
-            f"Monte Carlo, {odds.paths:,} paths at {settings.return_percent:g}%/yr "
-            f"with {settings.volatility_percent:g}% volatility: a "
-            f"${target:,.2f}/yr target from {career.retire_on}; {covered}, so "
-            f"the portfolio funds ${gap:,.2f}/yr, rising "
+            f"{lead}Monte Carlo, {odds.paths:,} paths at "
+            f"{settings.return_percent:g}%/yr with {settings.volatility_percent:g}% "
+            f"volatility: a ${target:,.2f}/yr target from {career.retire_on}; "
+            f"{covered}, so the portfolio funds ${gap:,.2f}/yr, rising "
             f"{settings.inflation_percent:g}%/yr for {years} years."
         ),
     )
@@ -971,13 +1011,15 @@ def describe_odds(
     )
     report.say(
         mark="+",
-        text=f"Odds the target lasts {years} years: {odds.probability:.1%}{margin}",
+        text=f"{lead}{'o' if label else 'O'}dds the target lasts {years} years: "
+        f"{odds.probability:.1%}{margin}",
     )
     report.say(
         mark="*",
         text=(
-            f"Portfolio on {career.retire_on}: ${odds.percentile(0.1):,.2f} at the "
-            f"10th percentile, ${odds.percentile(0.5):,.2f} median, "
+            f"{lead}{'p' if label else 'P'}ortfolio on {career.retire_on}: "
+            f"${odds.percentile(0.1):,.2f} "
+            f"at the 10th percentile, ${odds.percentile(0.5):,.2f} median, "
             f"${odds.percentile(0.9):,.2f} at the 90th."
         ),
     )
@@ -986,15 +1028,108 @@ def describe_odds(
         report.say(
             mark="!",
             text=(
-                f"Where it falls short, the portfolio runs out after "
-                f"{odds.median_failure:.1f} years at the median, and the pension "
-                "is all that is left."
+                f"{'Medical: w' if label else 'W'}here it falls short, the "
+                f"portfolio runs out after {odds.median_failure:.1f} years at the "
+                f"median, and {pension_name} is all that is left."
             ),
         )
 
+    return odds
+
+
+def _years(months: int) -> str:
+    """
+    A horizon in years for a line of output: "30", or "33.5" when not whole.
+    :param months: The horizon in months
+    :return: The years, to a tenth, without a trailing .0
+    :rtype: str
+    """
+
+    return f"{months / 12:.1f}".removesuffix(".0")
+
+
+def describe_medical_odds(
+    career: Career,
+    pension: MedicalPension,
+    start: float,
+    pricing: Pricing,
+    regular: Odds | None,
+    report: Report,
+) -> None:
+    """
+    Print the odds for the medical retirement, against the same target and end.
+
+    Two things are held fixed so the comparison is fair. **The target** is the
+    regular one, restated in the medical date's dollars: target_income is in
+    retire_on dollars, and the gap then rises with inflation, so both paths
+    want the same spending in the same year. **The end** is the regular plan's
+    -- retire_on plus years_in_retirement -- so a retirement three years sooner
+    funds three more years, which is the real cost of starting early and the
+    reason the same number of years each would flatter it.
+
+    The markets are the same too: simulate() gives draw k on a path to month k
+    from today in both runs, so the two see the same return in the same
+    calendar month, and the gap between their odds is the plan, not luck.
+    :param career: The checked career, with its medical date
+    :param pension: The medical projection
+    :param start: Today's portfolio total
+    :param pricing: What every scenario is priced with
+    :param regular: The regular run's odds, or None when it ran none
+    :param report: Where the lines go
+    """
+
+    settings: RetirementSettings = pricing.settings
+    target: float | None = settings.target_income
+    medical: Career | None = career.medical
+
+    if target is None or medical is None:
+        return
+
+    # Positive when the medical date is earlier: that many more months to fund.
+    sooner: int = working_months(
+        today=pricing.today, retire_on=career.retire_on
+    ) - working_months(today=pricing.today, retire_on=medical.retire_on)
+    months: int = max(settings.years_in_retirement * 12 + sooner, 12)
+    restated: float = target / (1 + settings.inflation_percent / 100) ** (sooner / 12)
+    report.say(
+        mark="*",
+        text=(
+            f"Medical odds run to the regular plan's end, "
+            f"{add_months(career.retire_on, settings.years_in_retirement * 12):%Y-%m}, "
+            f"on the same target: ${target:,.2f}/yr in {career.retire_on} dollars "
+            f"is ${restated:,.2f}/yr in {medical.retire_on} dollars at "
+            f"{settings.inflation_percent:g}% inflation."
+        ),
+    )
+    odds: Odds | None = run_odds(
+        yearly_pension=pension.monthly * 12,
+        target=restated,
+        start=start,
+        career=medical,
+        pricing=pricing,
+        months=months,
+        report=report,
+        label="Medical",
+    )
+    medical_probability: float = 1.0 if odds is None else odds.probability
+    regular_probability: float = 1.0 if regular is None else regular.probability
+
+    report.say(
+        mark="*",
+        text=(
+            f"Odds against regular: {medical_probability:.1%} medical, "
+            f"{regular_probability:.1%} regular, the same markets month for month."
+        ),
+    )
+
 
 def describe_medical(
-    career: Career, regular: Pension, start: float, pricing: Pricing, report: Report
+    career: Career,
+    regular: Pension,
+    start: float,
+    pricing: Pricing,
+    report: Report,
+    regular_odds: Odds | None = None,
 ) -> None:
     """
     Print the medical retirement beside the regular one.
@@ -1008,6 +1143,7 @@ def describe_medical(
     :param start: Today's portfolio total
     :param pricing: What every scenario is priced with
     :param report: Where the lines go
+    :param regular_odds: The regular run's odds, to print the medical ones against
     """
 
     medical: Career | None = career.medical
@@ -1077,6 +1213,14 @@ def describe_medical(
         medical=pension,
         balance=balance,
         pricing=pricing,
+        report=report,
+    )
+    describe_medical_odds(
+        career=career,
+        pension=pension,
+        start=start,
+        pricing=pricing,
+        regular=regular_odds,
         report=report,
     )
 
@@ -1246,11 +1390,16 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
             f"${drawn:,.2f}/yr (a rule of thumb)"
         ),
     )
-    describe_odds(
+    odds: Odds | None = describe_odds(
         pension=pension, start=start, career=career, pricing=pricing, report=report
     )
     describe_medical(
-        career=career, regular=pension, start=start, pricing=pricing, report=report
+        career=career,
+        regular=pension,
+        start=start,
+        pricing=pricing,
+        report=report,
+        regular_odds=odds,
     )
     report.say(
         mark="*",

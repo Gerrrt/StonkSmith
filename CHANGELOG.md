@@ -23,6 +23,16 @@ the two disagree.
   directory, opened with `O_NOFOLLOW`, and the printout states no dollar figure.
   See [`docs/wealthfolio.md`](docs/wealthfolio.md).
 
+- **`stonksmithdb retirement` prints odds for the medical retirement too.**
+  With `disability_percent` and `target_income` both set, the medical pension
+  becomes the floor for its own Monte Carlo, printed beside the regular odds.
+  The two are run to the same end (`retire_on` plus `years_in_retirement`, so
+  an earlier medical date funds more years), on the same target restated in
+  the medical date's dollars, and under the same market in the same calendar
+  month, so the difference between them is the plan rather than the dice.
+  `simulate()` takes a horizon in months for it. See
+  [*Odds for a medical retirement*](docs/retirement.md#odds-for-a-medical-retirement).
+
 - **A `monarch` broker reads accounts Monarch Money aggregates, through
   Monarch's official MCP connector.** Written for Ally Invest, which nothing
   else here reads unattended. Sign in once with `--sign-in` (OAuth with PKCE
