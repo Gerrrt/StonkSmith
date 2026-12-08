@@ -47,7 +47,12 @@ def sync_times(connections: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             connection.get("needs_reconnect") or connection.get("sync_disabled")
         )
 
-        for account in connection.get("accounts") or []:
+        # A list or nothing: Monarch's answer is not this process's to trust,
+        # and ``or []`` passes a number or ``true`` straight to the ``for``,
+        # where one malformed connection failed the sync of every account.
+        listed: Any = connection.get("accounts")
+
+        for account in listed if isinstance(listed, list) else []:
             if not isinstance(account, dict) or not account.get("account_id"):
                 continue
 
@@ -124,6 +129,19 @@ def select_accounts(
         else:
             age: int = (now.date() - dt.date.fromisoformat(synced)).days
 
+            # A sync dated after today is not fresh, it is unknowable, and it
+            # used to pass as fresher than any real one: a negative age is
+            # never greater than max_age_days, so a clock or a payload that
+            # said 2999 held the stale check open for good. A day of grace,
+            # because Monarch's stamp and this clock need not share a midnight.
+            if age < -1 and not allow_stale:
+                skipped.append(
+                    f"{name}: Monarch dates its last sync {synced}, which has not "
+                    "happened yet, so how old its balance is cannot be known. "
+                    "--allow-stale records it anyway."
+                )
+                continue
+
             if age > max_age_days and not allow_stale:
                 skipped.append(
                     f"{name}: Monarch last synced it {synced}, {age} days ago. "
@@ -162,8 +180,11 @@ def account_holdings(
 
     for investment in investments:
         price: float | None = to_amount(investment.get("price"))
+        # Outside on_login's try: a number here ended the run after some
+        # accounts were written and before the rest were.
+        shares: Any = investment.get("account_holdings")
 
-        for share in investment.get("account_holdings") or []:
+        for share in shares if isinstance(shares, list) else []:
             if not isinstance(share, dict):
                 continue
 

@@ -29,6 +29,7 @@ Brief counts both, so the render has no way to show one without the other.
 
 import datetime as dt
 import json
+import math
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -1697,18 +1698,57 @@ def read_baseline(path: Path) -> Baseline | None:
     if not isinstance(stored, dict) or stored.get("version") != BASELINE_VERSION:
         return None
 
-    return Baseline(
-        taken_on=str(stored.get("taken_on", "")),
-        shown_at=str(stored.get("shown_at", "")),
-        seen_through=str(stored.get("seen_through", "")),
-        totals={str(k): float(v) for k, v in (stored.get("totals") or {}).items()},
-        holdings={
-            (str(row["broker"]), str(row["account_key"]), str(row["symbol"])): Mark(
-                value=row.get("value"), units=row.get("units")
-            )
-            for row in (stored.get("holdings") or [])
-        },
-    )
+    # The shape is checked as it is read, and the version alone vouches for
+    # none of it. Before, only json.loads sat inside the try: a "totals" that was
+    # a list or a holding missing its "broker" raised out of here and failed the
+    # morning this function promises not to, and a "value" of "x" or a total of
+    # NaN loaded and became the delta. Any of it is a half-read file.
+    try:
+        return Baseline(
+            taken_on=str(stored.get("taken_on", "")),
+            shown_at=str(stored.get("shown_at", "")),
+            seen_through=str(stored.get("seen_through", "")),
+            totals={
+                str(k): _stored_number(value=v, required=True)
+                for k, v in (stored.get("totals") or {}).items()
+            },
+            holdings={
+                (str(row["broker"]), str(row["account_key"]), str(row["symbol"])): (
+                    Mark(
+                        value=_stored_number(value=row.get("value")),
+                        units=_stored_number(value=row.get("units")),
+                    )
+                )
+                for row in (stored.get("holdings") or [])
+            },
+        )
+
+    except AttributeError, KeyError, TypeError, ValueError:
+        return None
+
+
+def _stored_number(value: Any, required: bool = False) -> Any:
+    """
+    A number as the baseline stored it, checked.
+    :param value: What the file holds
+    :param required: Whether None is a refusal rather than "not recorded"
+    :return: The number as a float, or None where allowed
+    :rtype: float | None
+    :raises ValueError: When it is not one write_baseline would have written
+    """
+
+    if value is None and not required:
+        return None
+
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"not a stored number: {value!r}")
+
+    number: float = float(value)
+
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+
+    return number
 
 
 def write_baseline(path: Path, baseline: Baseline) -> None:

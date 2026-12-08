@@ -193,17 +193,13 @@ class MonarchBroker(ApiConnection):
             page: dict[str, Any] = self._call(
                 "GetConnectionHealth", limit=50, offset=offset
             )
-            collected.extend(
-                dict(entry)
-                for entry in page.get("connections") or []
-                if isinstance(entry, dict)
-            )
-            following: Any = page.get("next_offset")
+            collected.extend(_records(page.get("connections")))
+            following: int | None = _offset(page.get("next_offset"))
 
-            if following is None or int(following) <= offset:
+            if following is None or following <= offset:
                 break
 
-            offset = int(following)
+            offset = following
 
         return collected
 
@@ -215,11 +211,7 @@ class MonarchBroker(ApiConnection):
         :rtype: list[dict[str, Any]]
         """
 
-        return [
-            dict(entry)
-            for entry in self._call("GetAccounts", accounts=names).get("accounts") or []
-            if isinstance(entry, dict)
-        ]
+        return _records(self._call("GetAccounts", accounts=names).get("accounts"))
 
     def fetch_investments(self, names: list[str]) -> list[dict[str, Any]]:
         """
@@ -229,12 +221,7 @@ class MonarchBroker(ApiConnection):
         :rtype: list[dict[str, Any]]
         """
 
-        return [
-            dict(entry)
-            for entry in self._call("GetInvestments", accounts=names).get("investments")
-            or []
-            if isinstance(entry, dict)
-        ]
+        return _records(self._call("GetInvestments", accounts=names).get("investments"))
 
     def teardown(self) -> None:
         """Close the HTTP client."""
@@ -244,6 +231,48 @@ class MonarchBroker(ApiConnection):
             self.http = None
 
         super().teardown()
+
+
+def _offset(value: Any) -> int | None:
+    """
+    A page offset, as an int or the digits of one.
+
+    Not ``int()``: it raises on ``"x"`` and on ``1e400``, outside the broker's
+    McpError, and truncates ``2.9`` into a page that re-reads rows.
+    :param value: The ``next_offset`` Monarch returned
+    :return: The offset, or None when there is no usable one
+    :rtype: int | None
+    """
+
+    if isinstance(value, bool):
+        return None
+
+    if isinstance(value, int):
+        return value
+
+    # Bounded: past 4,300 digits int() raises ValueError rather than parse.
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value) if len(value) <= 18 else None
+
+    return None
+
+
+def _records(listed: Any) -> list[dict[str, Any]]:
+    """
+    The dictionaries in a list Monarch returned, copied.
+
+    ``x or []`` would let a number or ``true`` through to the loop, where it
+    raised TypeError and failed every account's sync over one field. The
+    module's own readers make the same check; this is where the data enters.
+    :param listed: What the payload holds where a list of records belongs
+    :return: Each dictionary in it, and nothing else
+    :rtype: list[dict[str, Any]]
+    """
+
+    if not isinstance(listed, list):
+        return []
+
+    return [dict(entry) for entry in listed if isinstance(entry, dict)]
 
 
 #: BrokerLoader reads this off the path-loaded module.
