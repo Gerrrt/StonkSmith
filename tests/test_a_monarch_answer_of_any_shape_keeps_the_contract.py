@@ -180,7 +180,10 @@ GOOD_METADATA: dict[str, Any] = {
     "registration_endpoint": "https://auth.example/register",
     "code_challenge_methods_supported": ["S256"],
 }
-GOOD_PROTECTED: dict[str, Any] = {"authorization_servers": ["https://auth.example"]}
+GOOD_PROTECTED: dict[str, Any] = {
+    "resource": RESOURCE,
+    "authorization_servers": ["https://auth.example"],
+}
 
 
 class McpClientCases(unittest.TestCase):
@@ -209,7 +212,23 @@ class McpClientCases(unittest.TestCase):
     def test_authorization_servers_must_be_a_list(self) -> None:
         for servers in ({"https://auth.example": 1}, True, 4):
             with self.subTest(servers=servers), self.assertRaises(McpError):
-                discover_with({"authorization_servers": servers}, GOOD_METADATA)
+                discover_with(
+                    {**GOOD_PROTECTED, "authorization_servers": servers},
+                    GOOD_METADATA,
+                )
+
+    def test_metadata_for_another_resource_is_refused(self) -> None:
+        # I-01, resolved: RFC 9728 section 3.3, exact match. Monarch's own
+        # metadata names exactly the endpoint the broker uses.
+        for named in (
+            None,
+            "https://mcp.example/mcp/",
+            "https://mcp.example",
+            "https://evil.example/mcp",
+            ["https://mcp.example/mcp"],
+        ):
+            with self.subTest(named=named), self.assertRaises(McpError):
+                discover_with({**GOOD_PROTECTED, "resource": named}, GOOD_METADATA)
 
     def test_scopes_that_are_not_a_list_are_no_scopes(self) -> None:
         server = discover_with({**GOOD_PROTECTED, "scopes_supported": 9}, GOOD_METADATA)

@@ -24,7 +24,7 @@ missed:
 | **Type** | White-box: source and tests |
 | **Assessed** | 2026-12-08 |
 | **Data** | Synthetic only. Seeds are the fixtures under `tests/` plus a backup made from an in-memory database. No account, credential, config or real response was read |
-| **Result** | 9 findings, all fixed. Each fix has a regression test that fails on the old code. 1 informational note. All 18 fuzz targets ran clean for 3 minutes each after the fixes |
+| **Result** | 9 findings, all fixed. Each fix has a regression test that fails on the old code. 1 informational note, since resolved the same way. All 18 fuzz targets ran clean for 3 minutes each after the fixes |
 
 ## Summary
 
@@ -65,7 +65,7 @@ there, but some were not complete:
 | FZ-07 | The Monarch broker's reads and paging trust payload types | Low | Semgrep variant rule, then Atheris | Fixed |
 | FZ-08 | The brief's baseline file crashes the brief, or loads NaN as a total | Low | Semgrep variant rule, then Atheris | Fixed |
 | FZ-09 | A Monarch sync dated in the future passes the staleness check | Low | Review | Fixed |
-| I-01 | Protected-resource metadata's `resource` is not compared (RFC 9728 §3.3) | Info | Review | Open, deliberately |
+| I-01 | Protected-resource metadata's `resource` is not compared (RFC 9728 §3.3) | Info | Review | Resolved |
 
 The severity scale is the one the first report uses, for the same deployment:
 a CLI run by one operator on their own Mac. Every finding here affects
@@ -394,24 +394,32 @@ reverted. The fixed case is what pins this finding.
 
 ### I-01: Protected-resource metadata's `resource` is not compared
 
-**Informational. Open on purpose.**
+**Informational. Resolved.**
 
 RFC 9728 §3.3 says a client must check that the `resource` value in the
 protected-resource metadata is identical to the resource it asked about.
-`discover()` does not make this check. It does check the authorization
-server's `issuer` (RFC 8414 §3.3), and it refuses every non-HTTPS endpoint.
+`discover()` did not make this check. It did check the authorization server's
+`issuer` (RFC 8414 §3.3), and it refused every non-HTTPS endpoint. The
+metadata URL can come from a 401's `WWW-Authenticate` challenge, so without
+the check, a challenge pointing at another server's metadata could send the
+sign-in to whatever authorization server that metadata names.
 
-This was left unchanged because Monarch's actual metadata could not be checked
-from the sandbox. If Monarch's value differed only slightly (a trailing slash,
-or the origin without `/mcp`), adding the check would break the only unattended
-path to Ally. The operator can check it with a single request:
+The check was first left out because Monarch's real metadata could not be
+fetched from the sandbox, and a check written without seeing it could have
+broken the only unattended path to Ally. The operator fetched it on
+2026-12-08:
 
-```bash
-curl -s https://api.monarch.com/.well-known/oauth-protected-resource/mcp | python3 -m json.tool
+```json
+{"resource": "https://api.monarch.com/mcp", "authorization_servers": ["https://api.monarch.com"], ...}
 ```
 
-If `resource` is exactly `https://api.monarch.com/mcp`, the check is a
-two-line change and is worth making.
+That is exactly the endpoint the broker uses, so the check now requires an
+exact match, as the RFC says. A missing, different or non-string `resource`
+raises `McpError`.
+
+**Retest.** `test_metadata_for_another_resource_is_refused` covers a missing
+value, a trailing slash, the bare origin, another host and a list. All five
+fail on the code before the check.
 
 ## Campaign results
 

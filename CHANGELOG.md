@@ -174,6 +174,8 @@ the two disagree.
   - A Monarch sync dated in the future passed the staleness check.
   - A carriage return in the TSP price file, and a brief baseline of the wrong
     shape, ended the run instead of being reported.
+  - Monarch sign-in now refuses protected-resource metadata that names a
+    different resource from the one it was fetched for (RFC 9728 §3.3).
 - **The morning brief carries a Content-Security-Policy** of `default-src
   'none'` with inline styles only, so a value that ever slipped past escaping
   could still run no script, load nothing remote and post no form.

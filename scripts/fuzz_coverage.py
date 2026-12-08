@@ -290,6 +290,7 @@ def discover(fdp: atheris.FuzzedDataProvider) -> Any:
     # Two of the documents are made close enough to valid that the fuzzer can
     # get past the first refusal; the third stays wholly the fuzzer's.
     if fdp.ConsumeBool() and isinstance(documents[0], dict):
+        documents[0].setdefault("resource", RESOURCE)
         documents[0].setdefault("authorization_servers", ["https://auth.example"])
 
     if fdp.ConsumeBool() and isinstance(documents[1], dict):

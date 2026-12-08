@@ -25,8 +25,10 @@ is why it lives in ``etc`` rather than inside the broker.
 * A non-HTTPS endpoint anywhere in discovery. Metadata names the token endpoint
   the refresh token is posted to; an ``http://`` one would put a long-lived
   credential on the wire in clear.
-* An authorization server whose metadata names a different ``issuer`` from the
-  one it was fetched as (RFC 8414 section 3.3). Otherwise a protected resource
+* Protected-resource metadata that names a different ``resource`` from the one
+  it was fetched for (RFC 9728 section 3.3), and an authorization server whose
+  metadata names a different ``issuer`` from the one it was fetched as (RFC 8414
+  section 3.3). Otherwise a protected resource
   could point the sign-in at a server that impersonates another.
 * A callback whose ``state`` does not match, compared in constant time, and any
   callback on a path other than the registered one.
@@ -277,6 +279,18 @@ def discover(http: httpx.Client, resource: str) -> AuthServer:
         http.get(require_https(metadata_url, "resource metadata URL")),
         "Reading the protected-resource metadata",
     )
+
+    # RFC 9728 section 3.3: the metadata must name the very resource it was
+    # fetched for. The URL can come from a 401's challenge, so without this a
+    # challenge pointing at another server's metadata would send the sign-in
+    # to whatever authorization server that one names. Exact, as the RFC
+    # says; Monarch's reads "https://api.monarch.com/mcp", checked 2026-12-08.
+    if protected.get("resource") != resource:
+        raise McpError(
+            "The protected-resource metadata names a different resource from "
+            "the one it was fetched for; refusing it."
+        )
+
     servers: list[Any] = _items(protected.get("authorization_servers"))
 
     if not servers:
