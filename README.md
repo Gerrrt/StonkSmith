@@ -582,6 +582,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 35 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith snaptrade -M snaptrade --quiet
 40 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith schwab529plan -M schwab529plan -id 1 --quiet
 45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith monarch -M monarch --quiet
+47 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith manual -M manual --quiet
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 ```
 

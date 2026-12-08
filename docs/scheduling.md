@@ -208,6 +208,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 35 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith snaptrade -M snaptrade --no-sheet --quiet
 40 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith schwab529plan -M schwab529plan -id 1 --no-sheet --quiet
 45 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith monarch -M monarch --no-sheet --quiet
+47 18 * * 1-5  cd ~/StonkSmith && uv run stonksmith manual -M manual --no-sheet --quiet
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
@@ -241,7 +242,7 @@ fails takes its entry with it, through the `&&`. So a wrong path fails every ent
 same way and on the same first night as a wrong `PATH`, while looking nothing like it in
 the mail. From inside the checkout,
 `sed -i '' "/^[0-9]/ s|cd ~/StonkSmith|cd $PWD|" scripts/stonksmith.cron` rewrites all
-nine; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
+ten; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
 only lines beginning with a minute — without it the command also rewrites the comment in
 that file which documents the command, and the instruction destroys itself the first time
 anybody follows it. Both of these are loud failures rather than quiet ones, which is the
@@ -268,6 +269,8 @@ run that would have told you is the one `--quiet` silenced.
 - **`monarch`** — the account named under `[MONARCH] accounts`, and one `--sign-in` run
   by hand. This is the one that bites: with no account named, or nobody signed in, it
   exits `1`, so an unfinished setup fails every night rather than once.
+- **`manual`** — `[MANUAL] accounts` filled in. With none it has nothing to value, and
+  without this line a hand-kept account's As Of stops at the last time somebody ran it.
 - **the sheet** — the spreadsheet reachable and authorized. It creates its own tabs.
 
 And two standing facts a schedule cannot state for itself. Where one account is
@@ -320,10 +323,10 @@ missed job on wake, where cron simply skips it — on a laptop that is shut at
 is the agent and
 [`scripts/stonksmith-nightly.sh`](../scripts/stonksmith-nightly.sh) is what it
 runs; both carry their own install notes. Two things follow from being a script
-rather than nine crontab lines: the steps run in sequence, so the sheet really
+rather than ten crontab lines: the steps run in sequence, so the sheet really
 does follow every broker and nothing can collide in the same second, and the
 script finds its own checkout instead of naming one. `tests/test_cron_artifact.py`
-holds it to the same nine commands in the same order as the crontab.
+holds it to the same ten commands in the same order as the crontab.
 
 **Test it without waiting for the evening.** `launchctl kickstart -p
 gui/$(id -u)/com.stonksmith.nightly` runs it now, in the context it will really
