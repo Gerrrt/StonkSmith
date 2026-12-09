@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         # No cache, and said explicitly. setup-uv's "auto" default already
         # skips tag pushes, but a default can change in a version bump, and
         # `true` would override it. A cache can be written by a different
