@@ -9,6 +9,8 @@ the two disagree.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
 ### Added
 
 - **Releases are signed, verified before they publish, and carry an SBOM.** A
@@ -911,7 +913,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.0.0
 [0.5.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v0.4.0

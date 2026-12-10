@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 1.0.0
-Codename: Frodo Baggins
+Version : 1.1.0
+Codename: Felicity Smoak
 
 Brokers:
   Available Brokers
