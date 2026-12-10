@@ -313,3 +313,19 @@ rather than a long-lived API token, so there is no publishing credential in
 repository secrets to leak or rotate. The workflow mints a short-lived OIDC token
 scoped to one repository, one workflow file and one environment; the job that
 holds it does nothing but download an already-built artifact and upload it.
+
+Every release is signed. A separate `attest` job, which runs no project code
+and can write attestations and nothing else, signs the sdist and the wheel with
+SLSA build provenance through Sigstore, and signs a CycloneDX SBOM of the locked
+runtime dependencies against the same files. The publish job verifies that
+provenance against this repository's release workflow and the release tag
+before it uploads anything, so a file the build did not make stops the release
+while the version number is still unspent. The SBOM is attached to the GitHub
+release. To check a download yourself:
+
+```bash
+gh attestation verify stonksmith-1.1.0-py3-none-any.whl --repo Gerrrt/StonkSmith
+```
+
+PyPI's own upload carries its PEP 740 attestations as well, made by the publish
+action from the same trusted publishing identity.

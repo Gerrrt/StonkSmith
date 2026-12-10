@@ -11,6 +11,16 @@ the two disagree.
 
 ### Added
 
+- **Releases are signed, verified before they publish, and carry an SBOM.** A
+  new `attest` job, which runs no project code and can only write attestations,
+  signs the sdist and the wheel with SLSA build provenance through Sigstore,
+  and signs a CycloneDX SBOM of the locked runtime dependencies against the same
+  files. The publish job runs `gh attestation verify` on each file, against
+  this repository's release workflow and the tag, before the PyPI upload, so a
+  file the build did not make stops the release with the version unspent. The
+  GitHub release now carries the SBOM, and its notes are the changelog's own
+  section for that version. Check a download with
+  `gh attestation verify <file> --repo Gerrrt/StonkSmith`.
 - **`stonksmithdb wealthfolio --push` keeps Wealthfolio current on its own, and
   the nightly agent runs it.** After writing the CSV files it saves each account
   named under the new `[WEALTHFOLIO] accounts` (`Source / Account = Wealthfolio

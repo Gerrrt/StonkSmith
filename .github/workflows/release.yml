@@ -117,6 +117,50 @@ jobs:
       - name: Build
         run: uv build
 
+      # After the build, not before: hatchling puts every file git does not
+      # ignore into the sdist, so a release/ directory made earlier would have
+      # shipped inside it. Nothing here goes in dist/ either, because everything
+      # in dist/ is uploaded to PyPI.
+      #
+      # The notes are the changelog's own section for this version, up to the
+      # next release heading or the link definitions at the bottom, so the
+      # release page says what changed rather than only linking elsewhere.
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          version = os.environ["VERSION"]
+          body = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          heading = re.search(rf"^## \[{re.escape(version)}\].*$", body, re.MULTILINE)
+          rest = body[heading.end():]
+          end = re.search(r"^(## \[|\[[^\]]+\]: )", rest, re.MULTILINE)
+          notes = rest[: end.start() if end else len(rest)].strip()
+          repo = os.environ["GITHUB_REPOSITORY"]
+          link = f"https://github.com/{repo}/blob/v{version}/CHANGELOG.md"
+
+          out = pathlib.Path("release")
+          out.mkdir()
+          (out / "notes.md").write_text(
+              f"{notes}\n\nFull history: [CHANGELOG.md]({link}).\n", encoding="utf-8"
+          )
+          PY
+
+      # What the wheel was built against, as a CycloneDX SBOM read off uv.lock:
+      # every runtime package, pinned, with its hash. Dev tools are left out
+      # because they are not in what anyone installs. The format is marked
+      # experimental in uv; the preview flag says that is known rather than
+      # hiding it. The SBOM is an aid to an installer, not a gate.
+      - name: SBOM
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv export --frozen --no-dev --format cyclonedx1.5 \
+            --preview-features sbom-export \
+            -o "release/stonksmith-${VERSION}.cdx.json"
+
       # Not a formality: this is what catches a packaging change that produces a
       # wheel PyPI will reject, at the point where the fix is still a commit
       # rather than a burned version number.
@@ -143,11 +187,48 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist/
+          path: |
+            dist/
+            release/
           if-no-files-found: error
 
-  publish:
+  # Signs what was built, in a job of its own. The identity minted here can
+  # only write attestations: it cannot upload to PyPI or touch the repository,
+  # and the job runs no project code, only the attestation action over files
+  # already built. The publish job below checks these before anything is spent.
+  attest:
     needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      # The OIDC token Sigstore trades for a short-lived signing certificate.
+      id-token: write
+      # Storing the signed attestations against this repository.
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+
+      # SLSA build provenance for the sdist and the wheel: which repository,
+      # workflow, commit and run produced each file, signed through Sigstore
+      # and logged in its public transparency log. `gh attestation verify`
+      # checks it; CONTRIBUTING.md says how.
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      # The SBOM, signed against the same files, so what the wheel was built
+      # from is checkable by the same command.
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: release/*.cdx.json
+
+  publish:
+    needs: [build, attest]
     runs-on: ubuntu-latest
     # The environment is where the PyPI trusted publisher is scoped, and it is
     # also where a required reviewer can be attached later without touching this
@@ -165,7 +246,21 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist/
+
+      # Before the step that cannot be undone. The files about to go to PyPI
+      # must carry provenance from this repository's release workflow, at this
+      # tag. If the attest job signed something else, or nothing, this stops
+      # here with the version number still unspent.
+      - name: Verify provenance before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/*; do
+            gh attestation verify "$file" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+              --source-ref "${GITHUB_REF}"
+          done
 
       # v1.13.0 shipped twine 6.1.0 and packaging 25.0, which predate core
       # metadata 2.5 -- the version hatchling emits for the PEP 639 SPDX license
@@ -181,7 +276,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* \
+          gh release create "${GITHUB_REF_NAME}" dist/* release/*.cdx.json \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
-            --notes "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md)."
+            --notes-file release/notes.md
