@@ -305,6 +305,44 @@ def get_monarch_accounts() -> list[str]:
     return [line.strip() for line in raw.splitlines() if line.strip()]
 
 
+def get_wealthfolio_accounts() -> tuple[dict[str, str], list[str]]:
+    """
+    Which accounts ``wealthfolio --push`` saves into Wealthfolio, and as what.
+
+    ``Source / Account = Wealthfolio name``, one per line: the label the export
+    prints on the left, the account's name in Wealthfolio on the right. A
+    mapping rather than a list because Wealthfolio caps a name at 50
+    characters and most labels are longer, and an allow-list because a push
+    replaces that date's snapshot: nothing is written into Wealthfolio until
+    it is named here.
+
+    Split on the last "=", as ``[ACCOUNTS] aliases`` is, since a label may
+    hold one. A line with nothing on either side is refused and reported.
+    :return: (label to Wealthfolio account name, the lines that were refused)
+    :rtype: tuple[dict[str, str], list[str]]
+    """
+
+    raw: str = get_config().get(section="WEALTHFOLIO", option="accounts", fallback="")
+    mapping: dict[str, str] = {}
+    refused: list[str] = []
+
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+
+        label, sep, name = line.rpartition("=")
+
+        if not sep or not label.strip() or not name.strip():
+            refused.append(
+                f"{line.strip()} (not 'Source / Account = Wealthfolio name')"
+            )
+            continue
+
+        mapping[label.strip()] = name.strip()
+
+    return mapping, refused
+
+
 def get_snaptrade_excluded_accounts() -> list[str]:
     """
     Accounts the SnapTrade sync must leave to another broker.

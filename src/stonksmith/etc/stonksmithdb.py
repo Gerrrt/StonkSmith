@@ -21,6 +21,8 @@ from stonksmith.etc.permissions import OWNER_ONLY_DIR, restrict_dir
 from stonksmith.loaders.brokerloader import BrokerInfo, BrokerLoader
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from stonksmith.etc.alerts import Alert
     from stonksmith.etc.config import AlertSettings
 
@@ -49,6 +51,44 @@ def asked_for(which: str, name: str) -> bool:
     """
 
     return which == name or (not which and name in BARE_VERIFY_CHECKS)
+
+
+def _store_wealthfolio_token(ask: Callable[[str], str] | None = None) -> bool:
+    """
+    Read Wealthfolio's Personal Access Token from a prompt into the keyring.
+
+    From a prompt that does not echo, never from argv: a token on the command
+    line lands in shell history and in every process listing, which is the
+    risk SECURITY.md already accepts for ``-p`` and does not repeat here.
+    :param ask: Reads one line without echoing it; getpass by default
+    :return: True when a token was stored
+    :rtype: bool
+    """
+
+    from getpass import getpass
+
+    from stonksmith.etc.secrets import keyring_key, set_secret
+    from stonksmith.etc.wealthfolio_push import TOKEN_ACCOUNT
+
+    reader: Callable[[str], str] = ask or getpass
+
+    try:
+        token: str = reader("Wealthfolio access token: ").strip()
+
+    except EOFError, KeyboardInterrupt:
+        print()
+        token = ""
+
+    if not token:
+        print("[-] No token entered, so nothing was stored.")
+        return False
+
+    set_secret(
+        key=keyring_key(broker="wealthfolio", username=TOKEN_ACCOUNT), secret=token
+    )
+    print("[+] Stored in the OS keyring. `wealthfolio --push` will use it.")
+
+    return True
 
 
 class StonkSmithDBMenu(cmd.Cmd):
@@ -458,16 +498,23 @@ class StonkSmithDBMenu(cmd.Cmd):
         """
         Write every account as CSV files Wealthfolio's importer reads.
 
-        ``wealthfolio [<directory>]``: a Holdings-mode snapshot per account,
-        and a Transactions-mode log for each account with movements. The
-        directory defaults to ~/.stonksmith/exports/wealthfolio and is made
+        ``wealthfolio [--push] [<directory>]``: a Holdings-mode snapshot per
+        account, and a Transactions-mode log for each account with movements.
+        The directory defaults to ~/.stonksmith/exports/wealthfolio and is made
         owner-only. etc/wealthfolio.py has the format and docs/wealthfolio.md
         the import.
 
+        ``--push`` then saves the accounts named under ``[WEALTHFOLIO]
+        accounts`` straight into a running Wealthfolio, through its local MCP
+        server; etc/wealthfolio_push.py has how. ``wealthfolio --set-token``
+        stores the Personal Access Token that needs, read from a prompt and
+        never from argv.
+
         In STATE_ONLY_COMMANDS: no setup, no config write, and the files it
         writes are its own. Exits non-zero when a broker could not be read,
-        because the files then add up to less than the portfolio.
-        :param line: An optional directory
+        because the files then add up to less than the portfolio, and when a
+        named account could not be pushed.
+        :param line: ``--push``, ``--set-token``, and an optional directory
         :return: None
         """
 
@@ -475,28 +522,71 @@ class StonkSmithDBMenu(cmd.Cmd):
         # touch $HOME, and these modules read the workspace.
         from stonksmith.etc.paths import wealthfolio_path
         from stonksmith.etc.portfolio import read_workspace
-        from stonksmith.etc.wealthfolio import run
+        from stonksmith.etc.wealthfolio import build_export, report, write_export
+
+        usage: str = "[-] Usage: wealthfolio [--push] [<directory>] | --set-token"
 
         try:
             words: list[str] = shlex.split(line)
 
         except ValueError:
-            words = ["", ""]
+            words = ["", "", ""]
 
-        if len(words) > 1:
-            print("[-] Usage: wealthfolio [<directory>]")
+        if words == ["--set-token"]:
+            self.failed = not _store_wealthfolio_token()
+            return
+
+        pushing: bool = "--push" in words
+        rest: list[str] = [word for word in words if word != "--push"]
+
+        if len(rest) > 1 or any(word.startswith("--") for word in rest):
+            print(usage)
             self.failed = True
             return
 
-        directory: Path = (
-            Path(words[0]).expanduser() if words else Path(wealthfolio_path)
-        )
-        lines, failed = run(
-            portfolio=read_workspace(workspace=self.workspace), directory=directory
-        )
+        directory: Path = Path(rest[0]).expanduser() if rest else Path(wealthfolio_path)
+        export = build_export(portfolio=read_workspace(workspace=self.workspace))
+
+        try:
+            write_export(export=export, directory=directory)
+            lines: list[str] = report(export=export, directory=directory)
+            failed: bool = bool(export.unreadable)
+
+        except OSError as e:
+            lines = [f"[-] Could not write to {directory}: {e.strerror or e}"]
+            failed = True
 
         for text in lines:
             print(text)
+
+        if pushing:
+            from stonksmith.etc.config import get_wealthfolio_accounts
+            from stonksmith.etc.secrets import get_secret, keyring_key
+            from stonksmith.etc.wealthfolio_push import (
+                LOCK_FILE_NAME,
+                TOKEN_ACCOUNT,
+                app_data_dir,
+                run_push,
+            )
+
+            mapping, refused = get_wealthfolio_accounts()
+
+            for text in refused:
+                print(f"[-] [WEALTHFOLIO] accounts: {text}")
+
+            pushed, push_failed = run_push(
+                export=export,
+                mapping=mapping,
+                token=get_secret(
+                    keyring_key(broker="wealthfolio", username=TOKEN_ACCOUNT)
+                ),
+                lock=app_data_dir() / LOCK_FILE_NAME,
+            )
+
+            for text in pushed:
+                print(text)
+
+            failed = failed or push_failed or bool(refused)
 
         if failed:
             self.failed = True

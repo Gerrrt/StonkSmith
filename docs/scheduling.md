@@ -213,7 +213,8 @@ PATH=/usr/local/bin:/usr/bin:/bin
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
 56 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb backup
-57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
+57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb wealthfolio --push
+58 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
 ```
 
 **There is no `ally` line: the `monarch` line reads Ally instead.** Ally honours no
@@ -242,7 +243,7 @@ fails takes its entry with it, through the `&&`. So a wrong path fails every ent
 same way and on the same first night as a wrong `PATH`, while looking nothing like it in
 the mail. From inside the checkout,
 `sed -i '' "/^[0-9]/ s|cd ~/StonkSmith|cd $PWD|" scripts/stonksmith.cron` rewrites all
-ten; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
+eleven; drop the `''` on GNU sed. The `/^[0-9]/` restricts it to the entries, which are the
 only lines beginning with a minute — without it the command also rewrites the comment in
 that file which documents the command, and the instruction destroys itself the first time
 anybody follows it. Both of these are loud failures rather than quiet ones, which is the
@@ -433,6 +434,27 @@ was backed up and exits `0`. It exits `1` when a database could not be read, and
 that run does not prune. [`docs/backups.md`](backups.md) has the key handling,
 retention and the restore drill. The drill is a monthly job for a person with
 the key, not for this agent.
+
+### The Wealthfolio step refreshes the dashboard
+
+`stonksmithdb wealthfolio --push` comes after the backup, so it hands on tonight's
+numbers. It rewrites the CSV files under `~/.stonksmith/exports/wealthfolio`, then
+saves each account named under `[WEALTHFOLIO] accounts` into a running Wealthfolio
+through Wealthfolio's own local MCP server, so the dashboard is current in the
+morning with nothing imported by hand.
+[*Pushing every night*](wealthfolio.md#pushing-every-night) has the one-time setup.
+
+- **Wealthfolio closed is not a failure.** It is a desktop app, so on most nights
+  the push finds no server, says so, and exits `0`. The files are written
+  regardless. Turn on *Start automatically* under Settings, AI agent access, and
+  leave the app open if you want every night pushed.
+- **It reads a token from the keychain**, so on macOS it belongs in the
+  LaunchAgent, for the same reason as SnapTrade's consumer key: under cron the
+  keychain is not visible, the token comes back empty, and the step fails every
+  night saying no token is stored.
+- **It fails when an account you named was not pushed**: a symbol Wealthfolio
+  does not hold yet, a preview Wealthfolio refused, or a token it rejected. A
+  dashboard quietly going stale is the thing this step exists to stop.
 
 ### The alerts step is the one that reaches a person
 
