@@ -160,6 +160,8 @@ specific; the path to the rendered brief is printed at the end.
   coverage-guided fuzzing with Atheris, Hypothesis properties in CI, and
   Semgrep rules written from each crash to find its variants. That pass found
   nine more issues, and each is fixed the same way.
+  [`docs/security-case-study.md`](docs/security-case-study.md) tells the
+  story of both passes in one short read.
 - **Secrets in the OS keyring, data owner-only.** Credentials never touch the
   databases or config. Every file StonkSmith writes is `0600`, every directory
   `0700`, and the rendered brief carries a `default-src 'none'`

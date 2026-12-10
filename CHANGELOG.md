@@ -11,6 +11,12 @@ the two disagree.
 
 ### Added
 
+- **A security case study, [`docs/security-case-study.md`](docs/security-case-study.md).**
+  One short read over the threat model, the penetration test and the fuzzing
+  and SAST pass: what was attacked, the findings worth telling, what each
+  method found that the others missed, and how to reproduce it. It adds no
+  finding of its own; the two reports stay the record.
+
 - **`stonksmithdb wealthfolio` writes the portfolio as CSV files that
   Wealthfolio imports.** StonkSmith stays the engine and Wealthfolio becomes the
   dashboard, with no plugin and no network call. Each account gets a
