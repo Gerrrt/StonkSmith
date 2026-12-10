@@ -138,6 +138,18 @@ carries no freed pages, and nothing in the clear is written to disk. A restore
 writes new workspaces and overwrites nothing. Keyring secrets are not in the
 archive. See [`docs/backups.md`](docs/backups.md).
 
+**The Wealthfolio token is only ever sent to Wealthfolio.**
+`stonksmithdb wealthfolio --push` sends a Personal Access Token, kept in the OS
+keyring, to Wealthfolio's MCP server on `127.0.0.1`. Wealthfolio takes port 8639
+if it is free and another if not, so a fixed port is a name anything on the
+machine could claim while the app is closed. The port is therefore read from
+Wealthfolio's own `mcp.lock`, opened without following a link and trusted only if
+it is a regular file this user owns, writable by nobody else, naming a live
+process of this user's. Otherwise nothing is sent. The HTTP client ignores proxy
+settings from the environment and follows no redirect. Give the token only the
+three scopes the push needs: Accounts (read), Holdings & value (read) and
+Holdings (write). See [`docs/wealthfolio.md`](docs/wealthfolio.md#pushing-every-night).
+
 **Secrets shown on screen are masked.** `process_secret()` returns eight
 asterisks unless *both* audit mode is on and a positive reveal count is set, and
 `get_audit_mode()` returns `False` on a malformed value rather than raising —

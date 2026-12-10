@@ -489,6 +489,13 @@ The files go in an owner-only directory, and you import them with Wealthfolio's
 CSV importer. [`docs/wealthfolio.md`](docs/wealthfolio.md) explains when the log
 is safe to use and how each movement type is mapped.
 
+To keep the dashboard current without importing anything, name the accounts
+under `[WEALTHFOLIO] accounts`, store a Wealthfolio access token once with
+`uv run stonksmithdb wealthfolio --set-token`, and the nightly agent's
+`wealthfolio --push` saves each account's snapshot into a running Wealthfolio
+through its local MCP server. See
+[*Pushing every night*](docs/wealthfolio.md#pushing-every-night).
+
 Back up every workspace, encrypted to a key that does not live on this machine,
 and prove the backup restores:
 

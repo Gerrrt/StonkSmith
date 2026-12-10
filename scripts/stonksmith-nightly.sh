@@ -2,14 +2,14 @@
 # The nightly run, as one script, for launchd.
 #
 # scripts/stonksmith.cron is the same schedule for cron. Both exist because on
-# macOS cron is the wrong one: three of these ten steps read a secret from the
+# macOS cron is the wrong one: four of these eleven steps read a secret from the
 # login keychain, and a cron job runs outside the GUI session, where that
 # keychain is not visible. The secret comes back empty rather than erroring, so
 # SnapTrade reports no consumer key and Schwab 529 fails a login as though the
 # password were wrong. A LaunchAgent bootstrapped into the GUI session can read
 # it. docs/scheduling.md has the whole story.
 #
-# Two things fall out of being a script rather than ten crontab lines.
+# Two things fall out of being a script rather than eleven crontab lines.
 #
 #   The steps run in sequence, so "the sheet after every broker, the freshness
 #   check after the sheet" is what actually happens rather than what staggered
@@ -29,7 +29,7 @@
 #
 # A failing step does not stop the ones after it -- a broker that cannot log in
 # should not cost you the sheet. The script exits non-zero if any step did, so
-# launchd and the log see a failure even when it was the second of ten.
+# launchd and the log see a failure even when it was the second of eleven.
 
 set -u
 
@@ -49,7 +49,7 @@ repo=$(CDPATH= cd "$script_dir/.." && pwd)
 cd "$repo" || exit 1
 
 # The check a wrong answer above cannot survive. Cheaper than discovering it
-# from ten identical `uv run` failures.
+# from eleven identical `uv run` failures.
 if [ ! -f pyproject.toml ]; then
     echo "Not a StonkSmith checkout: no pyproject.toml in $repo" >&2
     exit 1
@@ -92,6 +92,11 @@ run uv run stonksmithdb stale
 # to [BACKUP] recipients; with none set it says so and exits 0, so an operator
 # who has not opted in does not get a failing night for it.
 run uv run stonksmithdb backup
+# After the writes, so Wealthfolio shows tonight. Writes the CSV files, then
+# saves the accounts named under [WEALTHFOLIO] accounts into Wealthfolio through
+# its local MCP server. With Wealthfolio closed, or nothing named, it says so
+# and exits 0: the files are current either way. docs/wealthfolio.md.
+run uv run stonksmithdb wealthfolio --push
 # Last, after stale, so it reports on what every step above left behind. It
 # posts a notification, which is why it runs from this agent's GUI session
 # rather than from cron, and it posts a standing alert once rather than nightly.

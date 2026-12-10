@@ -118,9 +118,106 @@ importer a row it might flag, or worse, accept with the wrong numbers.
 4. Import. Running the same file again is safe: Wealthfolio skips exact duplicates
    by date, symbol, quantity, price, amount and type.
 
-To keep Wealthfolio current, run the command after the nightly sync and import
-the new snapshots. Each snapshot is dated, so Wealthfolio builds a history from
-them.
+To keep Wealthfolio current by hand, run the command after the nightly sync and
+import the new snapshots. Each snapshot is dated, so Wealthfolio builds a history
+from them. To have it done for you, read on.
+
+## Pushing every night
+
+```bash
+uv run stonksmithdb wealthfolio --push       # write the files, then save into Wealthfolio
+uv run stonksmithdb wealthfolio --set-token  # once: store Wealthfolio's access token
+```
+
+`--push` writes the files exactly as above, then saves each account you name
+straight into a running Wealthfolio, so the dashboard is current the morning after
+the nightly sync and nothing is imported by hand. The nightly agent runs it after
+the backup. It uses Wealthfolio's own local MCP server (Settings, *AI agent
+access*) and four of its tools: `get_accounts`, `get_holdings_snapshots`, and
+`prepare_holdings_snapshot` then `commit_holdings_snapshot`, which are the preview
+and save behind Wealthfolio's holdings form. Nothing writes to Wealthfolio's
+database by any other route. The tools are from Wealthfolio's
+[MCP server guide](https://wealthfolio.app/docs/guide/mcp-server/) and its source,
+as of December 2026.
+
+### Setting it up, once
+
+1. **Import each account's holdings file by hand first**, as above, into a
+   **Holdings**-mode account that no broker connection syncs. That is where
+   Wealthfolio's importer confirms each symbol's listing, which the push then
+   reuses. It never guesses one.
+2. **Turn the server on.** In Wealthfolio, open Settings, *AI agent access*,
+   enable it, and turn on *Start automatically*.
+3. **Create a token** there with exactly these scopes: *Accounts (read)*,
+   *Holdings & value (read)* and *Holdings (write)*. Nothing else is used, so
+   nothing else should be granted. Then store it:
+   `uv run stonksmithdb wealthfolio --set-token`. It is read from a prompt that
+   does not echo, never from the command line, and kept in the OS keyring.
+4. **Name the accounts** in `~/.stonksmith/stonksmith.conf`, with the label the
+   export prints on the left and the account's name in Wealthfolio on the right:
+
+   ```ini
+   [WEALTHFOLIO]
+   accounts =
+       Demo Brokerage / Joint Brokerage = Joint Brokerage
+       TSP / Thrift Savings Plan = TSP
+   ```
+
+   Only these accounts are pushed. Wealthfolio caps a name at 50 characters, which
+   is why this is a mapping. The split is on the last `=`, as for
+   `[ACCOUNTS] aliases`.
+
+### What it saves, and what it will not
+
+- **A snapshot replaces that date's holdings in Wealthfolio**, and a position left
+  out of it is a position sold. So an account is pushed only when every symbol in
+  it is an asset Wealthfolio already holds in that account. A new symbol, such as
+  a fund bought this week, leaves the whole account alone, and the printout names
+  the symbol: import that account's file by hand once, and the next push
+  includes it.
+- **A cost StonkSmith does not know is carried** from Wealthfolio's stored
+  position. Sending zero would book the whole position as gain.
+- **Cash is always sent**, as the `$CASH` row or as no cash. Wealthfolio reads a
+  missing cash list as "keep yesterday's", which would hide a withdrawal.
+- **Wealthfolio previews first, and a preview with errors is never saved.** The
+  errors are printed.
+- **The printout is counts**: positions saved, added, changed and removed, never
+  a quantity or a balance.
+
+### When it does nothing, and when it fails
+
+| What happened | Exit |
+| --- | --- |
+| No accounts are named | `0`, says so |
+| Wealthfolio is closed, or its server is off | `0`, says so. The files are still current |
+| No token is stored, or Wealthfolio refuses it | `1`. Create a new token; Wealthfolio's tokens are not renewed |
+| A named account was not pushed: no such Wealthfolio account, two with that name, not in Holdings mode, synced by a broker, a new symbol, or a refused preview | `1`, with the reason. The other accounts are still pushed |
+
+On macOS the token is in the login keychain, so run this from the LaunchAgent and
+not from cron, for the reason given in
+[*The Wealthfolio step refreshes the dashboard*](scheduling.md#the-wealthfolio-step-refreshes-the-dashboard).
+
+### The token goes only to Wealthfolio
+
+Wealthfolio's server listens on `127.0.0.1` port 8639 if that is free and on a
+random port if not, and writes the port it got to `mcp.lock` in its app data
+directory (`~/Library/Application Support/com.teymz.wealthfolio` on macOS). The
+push never assumes 8639. Anything on the machine can listen there while
+Wealthfolio is closed, and a client that assumed the port would hand it the
+token. So:
+
+- the port comes only from `mcp.lock`, opened without following a link, and
+  trusted only if it is a regular file this user owns and nobody else can write;
+- the process the file names must be running, and on macOS and Linux it must be
+  this user's;
+- `/health` must answer as Wealthfolio's MCP server before the token is sent;
+- the HTTP client ignores `HTTP_PROXY` and similar settings and follows no
+  redirect, so the request cannot leave the machine.
+
+If any of these fails, the push reports that Wealthfolio is not running and sends
+nothing. `tests/test_wealthfolio_push_saves_only_what_it_can_name.py` checks each
+claim in this section against a fake Wealthfolio built from the tools' published
+schemas. It has not been run against a live Wealthfolio from this repository's CI.
 
 ## What it writes, and where
 

@@ -135,6 +135,16 @@
 #   the key handling and the restore drill.
 #
 # ---------------------------------------------------------------------------
+# Wealthfolio after the backup
+#
+#   `stonksmithdb wealthfolio --push` rewrites the Wealthfolio CSV files, then
+#   saves the accounts named under [WEALTHFOLIO] accounts into a running
+#   Wealthfolio through its local MCP server. Wealthfolio is a desktop app, so
+#   under cron it is often closed; the entry then says so and exits 0. It
+#   fails only when an account you named could not be pushed, or the token is
+#   missing or refused. docs/wealthfolio.md has the setup.
+#
+# ---------------------------------------------------------------------------
 # The last entry tells a person, rather than a mail spool
 #
 #   `stonksmithdb alerts` reads the same databases and posts one desktop
@@ -173,4 +183,5 @@ PATH=/usr/local/bin:/usr/bin:/bin
 52 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb dividends
 55 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb stale
 56 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb backup
-57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
+57 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb wealthfolio --push
+58 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts

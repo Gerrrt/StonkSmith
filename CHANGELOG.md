@@ -11,6 +11,19 @@ the two disagree.
 
 ### Added
 
+- **`stonksmithdb wealthfolio --push` keeps Wealthfolio current on its own, and
+  the nightly agent runs it.** After writing the CSV files it saves each account
+  named under the new `[WEALTHFOLIO] accounts` (`Source / Account = Wealthfolio
+  name`) into a running Wealthfolio, through Wealthfolio's local MCP server and
+  its own preview-then-save snapshot tools, so the dashboard is current the
+  morning after a sync. A snapshot replaces its date, so an account is pushed
+  only when every symbol names an asset Wealthfolio already holds there; a new
+  one is left for the importer to confirm once, by hand. A cost StonkSmith does
+  not know carries Wealthfolio's stored one rather than zero. The token, stored
+  with `wealthfolio --set-token` from a prompt, is sent only to the port
+  Wealthfolio's own lock file names, and only when that file is this user's and
+  names a live process. Wealthfolio being closed is reported and exits `0`. See
+  [*Pushing every night*](docs/wealthfolio.md#pushing-every-night).
 - **A security case study, [`docs/security-case-study.md`](docs/security-case-study.md).**
   One short read over the threat model, the penetration test and the fuzzing
   and SAST pass: what was attacked, the findings worth telling, what each
