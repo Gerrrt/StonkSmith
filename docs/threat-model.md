@@ -132,6 +132,7 @@ in `SECURITY.md`'s accepted risks.
 | T | A tampered artifact is installed in CI | `uv sync --locked` verifies every hash in `uv.lock` | Closed |
 | E | A pull request's CI gets a write token | The CI job requests `contents: read` only | Closed |
 | S / T | A stolen publishing credential | Trusted publishing over OIDC, so there is no stored PyPI token. Release tags are protected | Closed |
+| T | A wheel or sdist altered after the build cannot be told from the real one | Each is signed with SLSA build provenance through Sigstore by a job that runs no project code and can do nothing but sign. The publish job verifies that provenance, against this workflow and this tag, before the upload. A CycloneDX SBOM is attested against the same files and attached to the release (`tests/test_release_contract.py`) | Closed for anyone who runs `gh attestation verify` |
 | T | A dependency shadows another's import name | `tests/test_dependency_hygiene.py` | Closed |
 | T | End users resolve different versions than CI tested | Nothing: the wheel uses open `>=` ranges | Residual, as is ordinary for a library |
 
@@ -157,5 +158,3 @@ resolved, each with a test.
   `test_no_operator_figures.py` covers portfolio figures, not credentials.
 - **A tighter Google grant.** `spreadsheets` is account-wide over Sheets, and
   nothing narrower works for a sheet the operator created by hand.
-- **SBOM and build provenance on releases**, so an installer can check what a
-  wheel was built from.

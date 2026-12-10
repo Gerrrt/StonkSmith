@@ -166,8 +166,10 @@ specific; the path to the rendered brief is printed at the end.
   databases or config. Every file StonkSmith writes is `0600`, every directory
   `0700`, and the rendered brief carries a `default-src 'none'`
   Content-Security-Policy.
-- **Supply chain checked on every push.** `pip-audit` over every package in
-  `uv.lock`, CodeQL, and Ruff's Bandit-derived `S` rules on all source.
+- **Supply chain checked on every push, and every release signed.** `pip-audit`
+  over every package in `uv.lock`, CodeQL, and Ruff's Bandit-derived `S` rules on
+  all source. Releases carry Sigstore-signed SLSA build provenance and an SBOM,
+  verified before anything reaches PyPI.
 - **A test suite that pins behaviour, not lines.** Over 2,000 tests at 90%+
   coverage, each file named for the invariant it holds, including one that
   stops a real household's figures from ever re-entering the repository.

@@ -227,16 +227,100 @@ class ReleaseWorkflowTests(unittest.TestCase):
         )
 
         for name, job in self.jobs.items():
-            if name == "publish":
+            if name in {"publish", "attest"}:
                 continue
 
             with self.subTest(job=name):
                 self.assertNotIn("id-token", job.get("permissions", {}))
 
-    def test_publishing_waits_for_the_gates(self) -> None:
-        # Without needs:, the two jobs run at once and a tag whose tests fail is
-        # on PyPI before anyone knows.
-        self.assertEqual(self.jobs["publish"]["needs"], "build")
+    def test_the_signing_identity_can_only_sign(self) -> None:
+        # The attest job's OIDC token is traded for a Sigstore certificate, not
+        # a PyPI upload: it can write attestations and nothing else, so it
+        # cannot publish, and it holds no write on the repository's contents.
+        self.assertEqual(
+            self.jobs["attest"]["permissions"],
+            {
+                "id-token": "write",
+                "attestations": "write",
+                "artifact-metadata": "write",
+            },
+        )
+
+    def test_the_signing_job_runs_no_project_code(self) -> None:
+        # Signing happens beside the build, never inside it: a job holding a
+        # signing identity that ran the test suite would sign whatever a
+        # malicious test chose to put in dist/.
+        steps: list[dict] = self.jobs["attest"]["steps"]
+
+        self.assertEqual([step for step in steps if "run" in step], [])
+        self.assertTrue(
+            all(
+                step["uses"].split("@")[0]
+                in {"actions/download-artifact", "actions/attest"}
+                for step in steps
+            )
+        )
+
+    def test_both_the_build_and_an_sbom_are_attested(self) -> None:
+        attestations: list[dict] = [
+            step.get("with", {})
+            for step in self.jobs["attest"]["steps"]
+            if step["uses"].split("@")[0] == "actions/attest"
+        ]
+
+        self.assertEqual(
+            [a.get("subject-path") for a in attestations], ["dist/*", "dist/*"]
+        )
+        self.assertEqual(
+            ["sbom-path" in a for a in attestations],
+            [False, True],
+            "one SLSA provenance attestation, then one SBOM attestation",
+        )
+
+    def test_provenance_is_verified_before_anything_is_spent(self) -> None:
+        # PyPI is the step that cannot be undone, so the files about to go
+        # there are checked against this repository's release workflow and
+        # this tag first. A verification after the upload would only report.
+        names: list[str] = [
+            step.get("name", step.get("uses", ""))
+            for step in self.jobs["publish"]["steps"]
+        ]
+        verify: int = names.index("Verify provenance before publishing")
+        upload: int = names.index("Publish to PyPI")
+
+        self.assertLess(verify, upload)
+
+        command: str = self.jobs["publish"]["steps"][verify]["run"]
+
+        for flag in ("gh attestation verify", "--signer-workflow", "--source-ref"):
+            with self.subTest(flag=flag):
+                self.assertIn(flag, command)
+
+    def test_nothing_but_the_package_goes_to_pypi(self) -> None:
+        # The publish action uploads everything in dist/. The SBOM and the
+        # notes are release assets, so they are written under release/, and
+        # only after the build: hatchling puts any file git does not ignore
+        # into the sdist, so a directory made before it would ship inside.
+        steps: list[dict] = self.jobs["build"]["steps"]
+        names: list[str] = [step.get("name", "") for step in steps]
+        runs: str = "\n".join(step.get("run", "") for step in steps)
+
+        self.assertNotIn("dist/", runs.split("uv build", 1)[1].split("twine")[0])
+        self.assertIn('-o "release/', runs)
+
+        for name in ("Release notes", "SBOM"):
+            with self.subTest(step=name):
+                self.assertGreater(names.index(name), names.index("Build"))
+
+    def test_the_release_carries_the_notes_and_the_sbom(self) -> None:
+        command: str = next(
+            step["run"]
+            for step in self.jobs["publish"]["steps"]
+            if "gh release create" in step.get("run", "")
+        )
+
+        self.assertIn("--notes-file release/notes.md", command)
+        self.assertIn("release/*.cdx.json", command)
 
     def test_every_job_states_its_permissions(self) -> None:
         # A job with no permissions block inherits the repository default, which

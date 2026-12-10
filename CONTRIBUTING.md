@@ -170,8 +170,11 @@ hand — the tag is what publishes.
    ```
 
 `.github/workflows/release.yml` then re-runs every gate against the tagged tree,
-builds the sdist and wheel, publishes to PyPI, and creates the GitHub release
-with the artifacts attached. It refuses before building anything if the tag and
+builds the sdist and wheel, signs them with build provenance and an SBOM in a job
+of their own, verifies that signature, publishes to PyPI, and creates the GitHub
+release with the artifacts, the SBOM, and the changelog section as its notes.
+`gh attestation verify <file> --repo Gerrrt/StonkSmith` checks any of them
+afterwards. It refuses before building anything if the tag and
 `pyproject.toml` disagree, or if the changelog has no section for that version.
 
 Two things worth knowing before you tag:
