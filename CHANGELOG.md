@@ -19,7 +19,7 @@ the two disagree.
   versions. It binds only to loopback, seeds invented data in a private
   temporary directory, and is excluded from the sdist; the wheel never held it.
 
-## [1.1.0] - 2026-12-10
+## [1.1.1] - 2026-12-11
 
 ### Added
 
@@ -189,6 +189,13 @@ the two disagree.
 
 ### Fixed
 
+- **The release workflow's SBOM attestation names one file.** `actions/attest`
+  takes `sbom-path` as a single path, not a glob, so the first `v1.1.0` run
+  looked for a file literally named `release/*.cdx.json` and stopped in the
+  signing job. The SBOM is now written to, attested as and attached as
+  `release/stonksmith.cdx.json`, and a contract test holds the three to that one
+  name.
+
 - **A TSP month that cannot be priced no longer hides behind later ones.** The
   estimated-contributions row is dated to the last posting before the gap, not
   the last one priced, so `stonksmithdb retirement` refuses to project past a
@@ -259,6 +266,12 @@ the two disagree.
     skipped.
   - CI and release checkouts no longer leave the job token in `.git/config`,
     and the release build turns setup-uv's cache off explicitly.
+
+## [1.1.0] - 2026-12-10
+
+Tagged but never published. The release run stopped at the signing step before
+PyPI or a GitHub release, and tags here cannot be deleted or moved, so the
+version went out as 1.1.1. Everything listed under 1.1.1 was meant for 1.1.0.
 
 ## [1.0.0] - 2026-08-20
 
@@ -923,7 +936,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.0.0
 [0.5.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v0.5.0
