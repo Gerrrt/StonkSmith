@@ -284,7 +284,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # 1.1.0's first run stopped here. `sbom-path` takes one path, not a
         # glob, so `release/*.cdx.json` was looked up as a literal file name and
         # the attest job failed with "SBOM file not found". Nothing reached PyPI,
-        # because publish needs attest, but the tag had to be pushed again. A
+        # because publish needs attest, but the version had to move to 1.1.1. A
         # name written once in the SBOM step and named exactly here cannot drift.
         sbom_path: str = next(
             step["with"]["sbom-path"]

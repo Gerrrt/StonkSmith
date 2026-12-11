@@ -51,7 +51,7 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 1.1.0
+Version : 1.1.1
 Codename: Felicity Smoak
 
 Brokers:
