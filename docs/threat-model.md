@@ -150,7 +150,7 @@ run after that only refreshes (`etc/mcp_client.py`).
 | TM-14 | E | A stored state for one server sent to another | The stored state carries the resource it was issued for, and the client refuses to send it to any other (`test_a_state_for_another_server_is_not_sent_to_this_one`) | Closed |
 | TM-15 | D | A refused refresh opens a browser nobody is watching, or loops | A scheduled run never starts a sign-in. A refused refresh raises `SignInRequired`, and the broker fails with the command that signs in again (`test_a_refused_refresh_asks_for_a_person_not_a_browser`) | Closed |
 | TM-16 | T / D | A Monarch answer of the wrong shape crashes the sync part-way, or a sync dated in the future passes as fresh (A4) | Every array is used only if it is a list, every page offset only if it is an integer, and a future sync is skipped. Fuzzed under Atheris, oracles kept as Hypothesis properties in CI (`tests/test_a_monarch_answer_of_any_shape_keeps_the_contract.py`) | Closed for the shapes fuzzed |
-| TM-17 | E | The stored refresh token can **write** to Monarch, though StonkSmith only reads (T1550.001) | The broker calls three read-only tools by fixed name. The docs say to choose read-only on the consent screen, and Monarch's screen defaults to it. **But `sign_in()` asks for every scope the server advertises**, which includes `mcp:write` | **Open.** See *Risk register* |
+| TM-17 | E | The stored refresh token can **write** to Monarch, though StonkSmith only reads (T1550.001) | The broker calls three read-only tools by fixed name. `sign_in()` asks for the scopes its caller names, and the broker names `mcp:read` alone; `scopes_supported` is read only to check that scope is on offer, never to widen the request. A token response naming any scope that was not asked for, such as `mcp:write`, is refused before anything is stored (`tests/test_the_monarch_grant_is_read_only.py`) | Closed in code. A token consented before this change keeps its grant until the one re-sign-in that replaces it |
 
 ### SnapTrade
 
@@ -269,7 +269,7 @@ Read the portfolio
 ```text
 Change money or the record of it
 ├── Use a stolen token to write
-│   ├── Monarch refresh token, if it was granted mcp:write ........ ○ TM-17
+│   ├── Monarch refresh token, if it was granted mcp:write ........ ✗ TM-17
 │   ├── Wealthfolio PAT, if made with wider scopes ................ ◐ TM-53
 │   └── SnapTrade key, if SnapTrade allows trading on it .......... ◐ TM-21
 ├── Feed StonkSmith a wrong answer (A4)
@@ -295,7 +295,7 @@ Ship code to installers
 
 The trees show where the effort should go next. Goal 1 is closed against every
 attacker in scope except one who can see the screen or has an unencrypted disk.
-Goal 2's cheapest open leaf is TM-17, and Goal 3's is TM-109.
+Goal 2 has no fully open leaf now that TM-17 is closed, and Goal 3's cheapest is TM-109.
 
 ## Risk register
 
@@ -305,7 +305,6 @@ laptop, so likelihood is judged for that setting, not for a shared server.
 
 | ID | Threat | L | I | Score | Treatment |
 | --- | --- | --- | --- | --- | --- |
-| TM-17 | Monarch token can write | 1 | 3 | 3 | **Reduce.** Request only `mcp:read` at sign-in rather than every advertised scope, then re-sign-in once. Until then: choose read-only on the consent screen |
 | TM-109 | No secret scanning | 1 | 3 | 3 | **Reduce.** Turn on GitHub secret scanning and push protection, or add a scanner to CI |
 | TM-35 | Unencrypted disk | 1 | 3 | 3 | **Transfer** to the OS: FileVault or LUKS, as `SECURITY.md` says |
 | TM-50 | Stale `mcp.lock` with a reused pid | 1 | 2 | 2 | **Accept.** Needs a crash, a pid reuse and a listener on the port at once |
@@ -339,8 +338,9 @@ reverted.
 | FZ-09 A Monarch sync dated in the future passes as fresh | TM-16 | [`fuzzing-and-sast.md`](fuzzing-and-sast.md) |
 | I-01 Protected-resource `resource` not compared | TM-10 | [`fuzzing-and-sast.md`](fuzzing-and-sast.md) |
 
-TM-17 is new in this revision. It was found by re-reading the sign-in against
-this model while adding the Monarch section, not by either report.
+TM-17 was new in this revision, and is now closed. It was found by re-reading
+the sign-in against this model while adding the Monarch section, not by either
+report.
 
 ## Out of scope
 
@@ -372,9 +372,6 @@ of these happens:
 
 In order of the risk register:
 
-- **Ask Monarch for read scope only (TM-17).** `sign_in()` should request the
-  scopes the caller needs, not everything in `scopes_supported`. Then one
-  re-sign-in replaces the stored token.
 - **Secret scanning (TM-109).** Nothing scans a pull request for a committed key.
 - **A tighter Google grant (TM-05).** `spreadsheets` is account-wide over Sheets,
   and nothing narrower works for a sheet the operator created by hand.

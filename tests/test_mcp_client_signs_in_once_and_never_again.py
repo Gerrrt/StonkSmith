@@ -370,6 +370,7 @@ class SignInTests(unittest.TestCase):
                     resource=RESOURCE,
                     store=store,
                     client_name="StonkSmith",
+                    scopes=("mcp:read",),
                     port=port,
                     open_browser=browser,
                     timeout=10,

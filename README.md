@@ -335,6 +335,11 @@ Monarch's official connector, unattended. If you still ran `ally`:
    to the Ally sign-in alert, which went with the broker. Leaving it costs
    nothing.
 
+**If you already signed in to Monarch, sign in once more.** The sign-in now
+asks for read access only, but a token consented earlier keeps whatever it was
+granted, which may include write. `uv run stonksmith monarch -M monarch
+--sign-in` replaces it.
+
 A broker of your own under `~/.stonksmith/brokers` that subclassed
 `BrowserConnection` will no longer load: the class, Playwright and
 playwright-stealth are no longer installed. Every other broker and module

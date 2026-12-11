@@ -74,6 +74,16 @@ class a broker of your own could subclass, which is what a major version is for.
 - The coverage floor stays at 90. What left was 87–100% covered, so the total
   is 91.03% after, neither flattered nor earned.
 
+### Security
+
+- **The Monarch sign-in asks for read access only.** It used to request every
+  scope Monarch advertises, `mcp:write` included, so the refresh token in the
+  keyring could write to Monarch unless read-only was chosen on the consent
+  screen. It now asks for `mcp:read` alone and refuses to store a token whose
+  response names any scope beyond that (TM-17). **A token from an earlier
+  sign-in keeps whatever it was granted:** run
+  `uv run stonksmith monarch -M monarch --sign-in` once to replace it.
+
 ## [1.1.1] - 2026-12-11
 
 ### Added
