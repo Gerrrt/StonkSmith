@@ -144,6 +144,16 @@ settings from the environment and follows no redirect. Give the token only the
 three scopes the push needs: Accounts (read), Holdings & value (read) and
 Holdings (write). See [`docs/wealthfolio.md`](docs/wealthfolio.md#pushing-every-night).
 
+**The Monarch sign-in happens once, by hand.** `stonksmith monarch --sign-in`
+uses OAuth with PKCE and a loopback redirect on `127.0.0.1`, refuses any
+non-HTTPS endpoint, and checks that the metadata names this resource and this
+issuer. The tokens are kept in the OS keyring as `monarch:oauth`, and a
+scheduled run only refreshes them: a refused refresh asks for a person rather
+than opening a browser. StonkSmith calls only read-only tools, but the sign-in
+currently asks for every scope Monarch advertises, write included, so **choose
+read-only on Monarch's consent screen**. Narrowing the request is TM-17 in
+[`docs/threat-model.md`](docs/threat-model.md#risk-register).
+
 **Secrets shown on screen are masked.** `process_secret()` returns eight
 asterisks unless *both* audit mode is on and a positive reveal count is set, and
 `get_audit_mode()` returns `False` on a malformed value rather than raising —

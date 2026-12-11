@@ -51,7 +51,7 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 1.1.0
+Version : 1.1.1
 Codename: Felicity Smoak
 
 Brokers:
@@ -733,7 +733,8 @@ Current safeguards:
 > Never commit credentials to source control.
 
 [`docs/threat-model.md`](docs/threat-model.md) maps the assets, adversaries and
-trust boundaries to those controls, STRIDE by component.
+trust boundaries to those controls, STRIDE by component, with attack trees and a
+scored register of what is still open.
 [`docs/pentest-report.md`](docs/pentest-report.md) is a security assessment
 against that model, with findings, fixes and retests.
 [`docs/fuzzing-and-sast.md`](docs/fuzzing-and-sast.md) follows it with
