@@ -54,7 +54,7 @@ after decryption, is a gzipped tarball holding:
 **Not in it:** the keyring secrets (the Schwab 529 password and the SnapTrade
 consumer key). Those live in the macOS Keychain, which has its own backup through
 iCloud Keychain or Time Machine, and copying them into a file would undo the
-reason they are in the keyring. The Playwright sessions, the rendered briefs and
+reason they are in the keyring. The rendered briefs and
 the regenerable caches are not in it either. A restored install signs in again
 once.
 

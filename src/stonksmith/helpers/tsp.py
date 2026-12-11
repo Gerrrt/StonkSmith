@@ -60,7 +60,7 @@ TSP_FUNDS: tuple[str, ...] = (
 DATE_COLUMN = "Date"
 
 #: Numbers as the statement writes them: "$1,234.56", "100.000", "20.000000",
-#: "$-25.00". The sign sits inside the currency symbol here, unlike Ally.
+#: "$-25.00". The sign sits inside the currency symbol here, unlike most sources.
 AMOUNT = re.compile(pattern=r"-?\$?\s*-?[\d,]+(?:\.\d+)?")
 
 #: Statement labels this reads. Each is a line prefix; whatever follows is one

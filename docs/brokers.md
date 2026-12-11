@@ -1,7 +1,7 @@
 # Brokers
 
-What each of the four brokers with a login needs from you, and what a run of
-it does. The fifth, `manual`, has none: it values what you state in the config
+What each of the four brokers that reach an account needs from you, and what a
+run of it does. The fifth, `manual`, has none: it values what you state in the config
 against a published price, and is described in
 [the README](../README.md#brokers).
 
@@ -9,232 +9,29 @@ against a published price, and is described in
 today and changes whenever they do. The three files beside it are records — they
 settle a question once and are cited rather than restated:
 [`live-verification.md`](live-verification.md) for which of the claims below a
-live run has actually settled, [`scheduling.md`](scheduling.md) for what each
-broker can do unattended, and
-[`ally-transactions.md`](ally-transactions.md) for why Ally stores no
-transactions. Where this file summarises one of them, it says so and links.
+live run has actually settled, and [`scheduling.md`](scheduling.md) for what
+each broker can do unattended. Where this file summarises one of them, it says
+so and links.
 
 The *Brokers* table in [the README](../README.md#brokers) is the index
 into this file, and
 [*Project structure*](../README.md#project-structure) there explains the
-three shapes a broker comes in — scraper, browser-backed, API-backed — and which
-base class each one gets.
+two shapes a broker comes in — scraper and API-backed — and which base class
+each one gets.
 
 ---
 
 ## Ally Invest
 
-**Ally Invest has no login of its own.** ally.com signs you in to Ally *Bank* at
-`secure.ally.com`, and the investing site is reached by clicking through from
-the bank dashboard — `live.invest.ally.com` is handed a session, it never asks
-for one. So there is no way to point StonkSmith at an Ally Invest login page,
-and the sign-in is always yours to perform:
-
-```bash
-uv run stonksmith ally -M ally --manual-login
-```
-
-A browser window opens at `secure.ally.com`. Sign in, **then click through to
-your investment account** — StonkSmith is still waiting at the bank dashboard
-and will not touch the page until `live.invest.ally.com` loads. It then saves
-the session, and reports whether the save succeeded — the intent being that
-Ally would remember a device once it had seen one, so later runs could skip the
-sign-in until the session expired.
-
-**That last part does not hold, and `--manual-login` is required every time Ally
-is scraped.**
-Settled over nine runs against a real account: Ally refuses a restored session
-however it is stored. The saved jar is not the problem — it carries `jwt`,
-`refreshToken`, `csrf-token`, `tksid` and `Ally-CIAM-Token` — but on the next
-run either the investing site or the bank answers `401`, the app calls
-`auth/anonymous_invoke`, and the page renders signed out. Firefox with
-`storage_state`, Firefox with IndexedDB included, and a persistent Chrome
-profile were all tried, and all three were refused.
-
-So the *scrape* cannot run unattended, and no amount of stored state changes
-that. The scrape itself is proven — sign-in, holdings, the account rail, the
-bank/brokerage split and the database write all work on every one of those
-runs. [`live-verification.md`](live-verification.md) has the full evidence.
-
-**But a daily number does not need a scrape.** Units only change when a deposit
-lands, and a published price needs no login — so `--from-prices` multiplies the
-units the last signed-in run recorded by today's close, opening no browser and
-signing in to nothing:
-
-```bash
-uv run stonksmith ally -M ally --from-prices
-```
-
-```text
-[+] Valuing from published prices; no sign-in needed.
-[+] Individual (...1234): 125.000 SWPPX x $19.88 (2026-08-06) = $2,485.00
-[*] Individual (...1234): priced at 2026-08-06; units as recorded 2026-08-07 20:40:18. Re-run with --manual-login after a deposit.
-```
-
-It reads the units out of the database, not out of config, so **a signed-in run
-has to have happened first**. Against an empty database it refuses rather than
-valuing the account at nothing:
-
-```text
-[-] No holdings on record to value. Run with --manual-login once so a signed-in run can record the units.
-```
-
-The mark is dated by the *price*, not by the run — and by the oldest price
-across the account, since one fund priced this morning and another not since
-Thursday makes a Thursday total. That date lands in `as_of`, which no other Ally
-path fills. The units' own age is the half that goes quietly wrong: a deposit
-adds units this run cannot see, so the total drifts low and keeps drifting until
-somebody signs in again. The run says so on every account, which is what the
-second line above is for, and the date it names is the holding's own: a scrape
-stamps each position with the moment its units were read, and repricing carries
-that stamp through rather than replacing it. So the units' age is a stored fact
-that stops where the last sign-in did, not one inferred from the newest snapshot
-— which, since these runs write snapshots too, would otherwise report the units
-a day old however old they really were.
-
-Two things it does not do. It does not touch the sheet — only a scrape syncs, so
-`stonksmithdb`'s `sheet` command is what refreshes the tabs afterwards. And it
-does not notice new accounts, since it values what is already on record.
-
-This is the Ally path a schedule can run, and the only one — see *Scheduling*
-above, and [`scheduling.md`](scheduling.md) for what it means to run it nightly.
-
-### Other browser modes
-
-Everything above uses the default `--browser firefox`. Three other modes exist,
-and they are worth knowing about because Ally's sign-in is fronted by Akamai,
-Dynatrace and Transmit, any of which can decide a browser looks automated.
-
-**Attaching to a Chrome you started yourself** is the mode most likely to get
-through, because the page load happens in an ordinary session rather than in
-anything Playwright launched:
-
-```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --remote-debugging-port=9222 \
-  --user-data-dir="$HOME/.stonksmith/playwright/cdp-profile" \
-  "https://secure.ally.com/"
-```
-
-Chrome opens the sign-in page itself; StonkSmith deliberately never drives an
-attached browser before you are signed in. Driving an unauthenticated page is
-what flags the profile, and after that even a manual sign-in can be refused --
-the fix then is a fresh `--user-data-dir`, since the flag is per profile.
-
-Sign in there, click through to the investing site, then:
-
-```bash
-uv run stonksmith --verbose ally -M ally --browser cdp
-```
-
-StonkSmith attaches, reuses the tab you signed in on, and **never closes your
-browser** -- it is yours, and it may hold work of your own. Chrome 136 and later
-refuse `--remote-debugging-port` on the default profile, which is why the
-dedicated `--user-data-dir` is required. `--cdp-url` points at a different
-endpoint; StonkSmith prints the exact launch command if nothing is listening.
-
-**A persistent Chromium-family profile** is the other way, and needs no separate
-launch:
-
-```bash
-uv run playwright install chrome
-uv run stonksmith ally -M ally --manual-login --browser chrome
-```
-
-`--browser chrome` drives the real Google Chrome binary, which fingerprints
-better than bundled builds; `--browser chromium` uses Playwright's own build.
-Both keep their profile in `~/.stonksmith/playwright/chrome-profile`, so cookies
-and history accumulate between runs and the browser presents as one that has
-been used before. `--profile-dir` points elsewhere.
-
-Note that none of this changes the finding above: **Ally refuses a restored
-session however it is stored**, and a persistent profile is storage like any
-other. These modes are about getting *through* a sign-in you are performing by
-hand, not about skipping one.
-
-### What an Ally run writes down
-
-Every Ally run that opens a browser leaves a response log in
-`~/.stonksmith/logs/`:
-
-```text
-[*] Recorded 25 data call(s) and 1 refusal(s) to ~/.stonksmith/logs/ally-data-calls-20260809-041200.log
-```
-
-```text
-401 https://live.invest.ally.com/api/session/checkSession (49 bytes) {keys: redirectUrl}
-```
-
-**That line is real. The next one is not** — it is the shape the open question
-turns on, written out so it can be recognised if it ever appears:
-
-```text
-200 https://live.invest.ally.com/api/account/<id>/activity ?endDate&jwt&pageSize&startDate (18422 bytes)
-```
-
-**No activity endpoint has ever been observed.** Five endpoints have, across
-every run so far, and all five are session, auth and account-roster plumbing. So
-that second line illustrates the format rather than evidencing a feed — which
-matters, because "a log shows an activity endpoint" is the first of the three
-conditions that would reopen the question of Ally transactions, and this page's
-own example must not be mistakable for the thing that fires it.
-
-**Endpoints and parameter *names*; never values, bodies or headers.** A route
-called `activity` says nothing on its own. The same route taking `startDate` and
-`endDate` says it is a windowed history feed — which is the question worth
-answering, and answering it costs nothing, because a parameter name is a fact
-about the endpoint while its value is a fact about you. Long path segments stay
-masked as `<id>` and query values never appear, so the lines paste into an issue
-as they are.
-
-It used to record only on failure, and only when *not* attached — so the
-`--browser cdp` path recommended above wrote nothing at all, and a run that
-worked threw away everything it had seen. One live session was observed making
-twenty-five successful data calls and all that survives of it is the number.
-Now it is armed before either path and written on every exit, including the ones
-that end by raising or by giving up at the sign-in.
-
-This is what makes Ally's unanswered questions answerable without a dedicated
-investigation: whether an activity endpoint exists, whether it takes a date
-range, and whether it is per-account are all readable off an ordinary run you
-were doing anyway.
-
-**Whether Ally gets a transactions producer is a decision, and it has been
-made.** Not now: no aggregator covers Ally Invest, no activity endpoint has ever
-been seen, a fetch would need a human sign-in every time, and the one job it
-would do — telling you the stored units went stale — costs the sign-in that
-would have refreshed them. [`ally-transactions.md`](ally-transactions.md) has the reasoning and the
-three things that would reopen it. This log is the first of them.
-
-**Ally is the only broker that records.** Saving is generic — it happens in
-`BrowserConnection.teardown()`, so nothing has to remember it — but a connection
-writes a log only if it armed the recorder first. Ally is the only broker that
-does, and since 1.0 it is also the only one that opens a browser, so the two
-facts have stopped being separate. Arming it is a one-line call for any future
-browser-backed broker, and it is deliberately not made until there is a question
-outstanding: recording is only worth its clutter when somebody is going to read
-it.
-
-Ally runs Akamai, Dynatrace and Transmit on that login page, which is what
-[*Other browser modes*](#other-browser-modes) above is for — the recorder is
-often how you find out which of them refused you.
-
-Ally shows one account's positions at a time. StonkSmith reads the sidebar as
-well as the table, so every investment account gets a balance, but only the
-account currently selected gets its holdings — it says so per account when
-there is more than one. Select another account in the browser and re-run to
-store its positions too. Ally *Bank* deposit accounts appear in the same
-sidebar; they are reported as skipped rather than filed under a brokerage.
-
-All of that has met a real page. The parse, the account rail, the reconciliation
-of a masked sidebar number like `...1234` against a full `3LD21234`, and the
-bank/brokerage split were each exercised on every one of those nine runs. But
-they were nine runs against **one account state** — one investment account, one
-holding, one deposit account — and `tests/ally_holdings.html`, the signed-in page
-captured once and committed redacted, is a redaction of that same state rather
-than a second one. So everything that happens when there is more than one
-investment account is still what the code is written to do rather than what it
-has been seen to do. [`live-verification.md`](live-verification.md) says which is which.
+**Read through [Monarch](#monarch) since 2.0.** The `ally` broker that used to
+live here scraped `live.invest.ally.com` through a real browser, and it could
+never run unattended: Ally honours no restored session, so every scrape needed
+somebody at the sign-in, and the nightly run could only reprice the unit count
+the last signed-in run had recorded. That finding, settled over nine live runs,
+is why it was replaced rather than fixed. The broker, the browser layer under it
+and Playwright all went in 2.0; the README's
+[*Upgrading to 2.0*](../README.md#upgrading-to-20) is the checklist for a
+workspace that still ran it.
 
 ## SnapTrade
 
@@ -432,8 +229,10 @@ mv ~/.stonksmith/workspaces/default/fidelity.db ~/.stonksmith/retired/
 uv run stonksmithdb sheet && uv run stonksmithdb stale
 ```
 
-`fidelity.db` is the worked example because it is the live one: 1.0 removed the
+`fidelity.db` is the worked example because it was the first: 1.0 removed the
 `fidelity` broker, and every workspace that ever ran it still has that file.
+`ally.db` is the second, since 2.0 removed `ally`, and everything below applies
+to it word for word.
 Nothing about the removal touched it — `read_databases()` globs `*.db` and does
 not ask which brokers still ship — so it keeps being read, keeps appearing in
 the source list, and keeps contributing to the total until it is moved.
@@ -450,7 +249,7 @@ knowing in advance:
 
 ```text
     [!] Initializing SCHWAB529PLAN database
-[*] Refreshed: 12 accounts, 10 holdings, 11 movements from ally, schwab529plan, snaptrade, tsp.
+[*] Refreshed: 12 accounts, 10 holdings, 11 movements from monarch, schwab529plan, snaptrade, tsp.
 ```
 
 `initialize_db()` creates an empty database for **every broker it discovers** —
@@ -575,9 +374,9 @@ Connections expire after a few weeks and re-authorising is a browser step —
 ## Monarch
 
 For an account nothing else here can read unattended. Ally Invest is the reason
-it exists: Ally honours no restored session, so the `ally` scraper needs a person
-at every sign-in, and SnapTrade does not cover Ally at all. Monarch Money does,
-through its own aggregator, and Monarch publishes an official
+it exists: Ally honours no restored session, so the `ally` scraper this replaced
+needed a person at every sign-in, and SnapTrade does not cover Ally at all.
+Monarch Money does, through its own aggregator, and Monarch publishes an official
 [MCP connector](https://help.monarch.com/hc/en-us/articles/50207234679956-Monarch-MCP-Connector)
 that a signed-in tool can read your accounts through.
 
@@ -645,13 +444,14 @@ Monarch meters connector use weekly, and three calls a night is far inside it.
 - **No transactions and no cost basis.** The connector's holdings carry
   neither, so `harvest` cannot see lots in a Monarch-read account.
 
-### Pick one owner for the account
+### If you ran the old `ally` broker
 
-Reading Ally through Monarch replaces the `ally` broker for that account; it
-does not sit beside it. Run both and the account is on the `Accounts` tab twice.
-Stop running `ally`, and see
+Reading Ally through Monarch replaced the `ally` broker, which 2.0 removed. Its
+`ally.db` is not removed with it and is still read, so until it is moved the
+account is on the `Accounts` tab twice — once current from Monarch, once frozen
+at the last scrape. Move it out as
 [*Neither remedy touches what is already on disk*](#neither-remedy-touches-what-is-already-on-disk)
-for retiring `ally.db`.
+describes; like `fidelity.db`, it is not recreated once gone.
 
 ### Where the tokens live
 
@@ -724,8 +524,8 @@ indistinguishable from a right one afterwards.
 tab is where the two have to agree — see [`sheet.md`](sheet.md).
 
 `transaction_from_row()` here is one of only two transaction producers in `src/`;
-the other is SnapTrade's. [`ally-transactions.md`](ally-transactions.md) explains
-why there is no third.
+the other is SnapTrade's. Monarch's connector carries no transactions, so an
+account read through it has none.
 
 ## TSP
 

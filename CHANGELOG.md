@@ -9,6 +9,61 @@ the two disagree.
 
 ## [Unreleased]
 
+**Breaking: the next release is 2.0.0.** It removes a shipped broker and a base
+class a broker of your own could subclass, which is what a major version is for.
+[*Upgrading to 2.0*](README.md#upgrading-to-20) is the checklist.
+
+### Removed
+
+- **The `ally` broker is gone.** Ally Invest reaches the workspace through the
+  [`monarch`](docs/brokers.md#monarch) broker, Monarch's official connector, and
+  that route runs unattended, which the scraper never could: Ally honours no
+  restored session, so every scrape needed somebody at the sign-in and the
+  nightly `--from-prices` run repriced a unit count that went stale at the first
+  deposit. Unlike `fidelity` at 1.0, this broker was settled against the real
+  site; it goes because it cannot be scheduled, not because it was never run.
+- **The browser layer went with it: `BrowserConnection`, Playwright and
+  playwright-stealth.** Ally was the last broker that drove a browser, so this
+  is about 1,230 lines and three locked packages (playwright, playwright-stealth,
+  greenlet) that no longer ship, and with them the bot-detection evasion
+  `SECURITY.md` used to disclose, the response recorder and its redaction, page
+  captures, and the CDP attach. **A broker of your own under
+  `~/.stonksmith/brokers` that subclassed `BrowserConnection` no longer loads**;
+  it is reported by name and skipped, and every other broker still runs. The
+  `Connection` and `ApiConnection` contracts are unchanged.
+- **`stonksmith ally` now fails saying where the account went** instead of as
+  argparse's "invalid choice", which read like a typo. Same exit status, `2`.
+  `stonksmith fidelity` gets the same treatment for 1.0's removal. A broker of
+  your own with either name is still discovered and still runs.
+- **The Ally sign-in alert, and `[ALERTS] units_days` with it.** It existed
+  because the nightly Ally run was fresh by As Of and stale by units. With no
+  `ally` run there is nothing for it to see, and a banner naming
+  `--manual-login` would name a flag that no longer exists. A config that still
+  sets `units_days` is read without complaint. An `ally.db` left in place ages
+  like any other database, and `stale` reports it.
+- **`helpers.quotes.repriced()`**, which only the Ally module called.
+- **`docs/ally-transactions.md`**, the record of why Ally wrote no transactions.
+  Monarch's connector carries none either, which `docs/brokers.md` says.
+- **Eight `ally` rows withdrawn from
+  [`docs/live-verification.md`](docs/live-verification.md).** Seven were `Yes`
+  and one was the finding that retired the broker. The table goes from 39 claims
+  to 31; the published price feed row stays, renamed, because `manual` reads the
+  same feed.
+
+### Changed
+
+- **An existing `ally.db` is not removed, and is still read**, exactly as
+  `fidelity.db` was at 1.0: it keeps appearing on the `Accounts` tab at its last
+  scraped value, and keeps counting toward the total, until it is moved out of
+  the workspace. Anyone reading Ally through Monarch with the old database still
+  in place is counting that account twice. Once moved it is not recreated.
+- **`~/.stonksmith/playwright` is no longer created**, and one left by an older
+  install is not deleted either: it holds the old scraper's saved Ally session,
+  and removing an operator's files is the operator's call. Until it goes, every
+  run keeps it `0700` and names it.
+- The coverage floor stays at 90. What left was 87–100% covered, so the total
+  is 91.03% after, neither flattered nor earned.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
@@ -83,7 +138,7 @@ the two disagree.
   Ally account is older than `[ALERTS] units_days` (30 by default, 0 turns it
   off). Manual and TSP counts are left alone, because they accrue deposits on
   their own. See
-  [*Ally on a schedule*](docs/scheduling.md#ally-on-a-schedule-is-a-different-thing-from-ally).
+  [*Ally was replaced, not scheduled*](docs/scheduling.md#ally-was-replaced-not-scheduled).
 
 - **`stonksmithdb retirement` prints the odds the plan works.** Set
   `[RETIREMENT] target_income` and it runs a Monte Carlo: the pension comes off

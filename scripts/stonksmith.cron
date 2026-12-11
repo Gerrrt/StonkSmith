@@ -83,13 +83,11 @@
 #   the Accounts tab twice, and the total is wrong in the direction that looks
 #   good.
 #
-#   There is no `ally` line. Ally honours no restored session, so the only
-#   schedulable Ally run was --from-prices, which reprices the units the last
-#   signed-in run recorded and goes quietly wrong at the first deposit. The
-#   `monarch` line reads the same account through Monarch's official connector
-#   with current units. Run one or the other for an account, never both; if
-#   Ally is not linked in Monarch, put
-#   `stonksmith ally -M ally --from-prices --no-sheet --quiet` back here.
+#   There is no `ally` line, and since 2.0 no `ally` broker. Ally honours no
+#   restored session, so the scraper could only ever reprice the units its
+#   last signed-in run recorded, which goes quietly wrong at the first deposit.
+#   The `monarch` line reads the same account through Monarch's official
+#   connector with current units.
 #
 # ---------------------------------------------------------------------------
 # The dividends entry is the only one here that reaches a price feed
@@ -118,11 +116,10 @@
 #   unreadable, or older than seven days. A day count widens the window:
 #   `stonksmithdb stale 30` for a workspace whose brokers report monthly.
 #
-#   It will not catch the Ally problem described above, and it is worth being
-#   clear about that rather than assuming otherwise. It reads each account's
-#   As Of, and a repriced Ally mark carries the *price's* date -- today's. The
-#   staleness there is in the units, which live somewhere this check does not
-#   look. A broker that stops reporting altogether is what this entry finds.
+#   A broker that stops reporting altogether is what this entry finds -- and
+#   that includes an ally.db left over from the removed scraper, whose As Of
+#   stopped the night it last ran. Move it out of the workspace; see
+#   docs/brokers.md#neither-remedy-touches-what-is-already-on-disk.
 #
 # ---------------------------------------------------------------------------
 # The backup goes after the writes

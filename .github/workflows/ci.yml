@@ -79,4 +79,9 @@ jobs:
         # lifecycle it exercised at 71%. That coverage was re-based onto Ally
         # first, in its own commit, so the figure above is the smaller tree
         # actually being tested rather than the larger one being averaged.
+        #
+        # Unchanged at 2.0, when Ally and that browser lifecycle went too. They
+        # left at 87-100% covered (browser_connection.py at 97%), so removing
+        # them left the total at 91% (91.03% measured after) -- neither
+        # flattered nor earned, which is why the floor stays where it is.
         run: uv run pytest -q --cov --cov-fail-under=90

@@ -52,13 +52,13 @@ What no amount of that settles is which brokers can run with nobody watching.
 | `tsp` | Yes | No credential in the daily path. Units are config, prices are a public file |
 | `snaptrade` | Yes, until the connection expires | An API key, and a browser step every few weeks to renew it |
 | `schwab529plan` | Yes | Posts a form with a stored credential. No browser, no bot detection, no session to keep |
-| `ally` | `--from-prices` only, and it is not a scrape | Ally honours no restored session, so a scrape needs a human every time |
 | `manual` | Yes | Nothing to log in to. A configured unit count times a published close |
+| `monarch` | Yes, until Monarch refuses the refresh token | One browser sign-in, then OAuth refresh. Reads Ally Invest |
 
 The first three are the uninteresting rows, and they are uninteresting on purpose: put
 them in a crontab and they work. `manual` joins them for TSP's reason rather than its
-own — no credential in the path, so nothing can expire — and `ally`, the one row that is
-not a plain yes, is why this file is longer than the table.
+own — no credential in the path, so nothing can expire. `ally` used to be the one row
+that was not a plain yes; it went in 2.0, and `monarch` reads that account instead.
 
 `manual` is the row for an account no program can reach at all: a plan portal with no API,
 no scrapeable page and no export, whose only way out is a transfer. Leaving one out makes
@@ -81,81 +81,38 @@ accounts going missing from a run rather than as a connection error.
 
 ---
 
-## Ally on a schedule is a different thing from Ally
+## Ally was replaced, not scheduled
 
-This is the entry that has to be read rather than skimmed, because the flag that makes
-Ally schedulable does not do what scheduling the other brokers does.
+**The `ally` scraper could never run unattended, and 2.0 removed it.** Settled across
+nine live runs, both browsers, both persistence models: Ally refuses a restored session
+however it is stored, so every scrape needed a human at the sign-in. Nothing StonkSmith
+stores reconstitutes a session Ally will honour, so there was no version of it a future
+commit could fix. `docs/live-verification.md` keeps the evidence.
 
-**The scrape cannot be scheduled.** Settled across nine live runs, both browsers, both
-persistence models: Ally refuses a restored session however it is stored. The saved jar is
-not the problem — it carries every token the site issues — but the next run is answered
-`401`, the app calls `auth/anonymous_invoke`, and the page renders signed out. Firefox with
-`storage_state`, Firefox with IndexedDB included, and a persistent Chrome profile were all
-tried and all three were refused. `docs/live-verification.md` has the evidence.
-
-That is a property of Ally's auth rather than a defect in StonkSmith. Nothing StonkSmith
-stores reconstitutes a session Ally will honour, so there is no version of this that a
-future commit fixes.
-
-**What can be scheduled is `--from-prices`, and it is a repriced stale unit count rather
-than a fresh scrape.** It opens no browser and signs in to nothing. It multiplies the
-units *the last signed-in run recorded* by today's published close:
-
-```bash
-uv run stonksmith ally -M ally --from-prices --quiet
-```
-
-Both halves of that sentence matter. The price is today's. The units are as old as the
-last time a human signed in, and they are wrong the moment a deposit lands — the total
-drifts low and keeps drifting, silently, until somebody signs in again. The arithmetic
-stays exact the whole time, which is what makes it dangerous: nothing about the number
-looks stale.
-
-So the run says so itself, on every account it values:
-
-```text
-[*] Individual (...1234): priced at 2026-08-06; units as recorded 2026-08-07 20:40:18. Re-run with --manual-login after a deposit.
-```
-
-That line is not decoration and it is not a warning about a rare case. It is the standing
-description of what a scheduled Ally run produces. A schedule that mails only on failure
-will never show it to anybody, which is the argument for reading it here instead.
-
-Three more things it does not do:
-
-- **It does not seed itself.** Against a database no signed-in run has written, it refuses
-  rather than valuing the account at nothing. Run `--manual-login` once first.
-- **It does not touch the sheet.** Only a scrape syncs, so the sheet step below is what
-  makes a priced run visible.
-- **It does not notice new accounts.** It values what is already on record.
-
-**So Ally has two paths and they are not interchangeable.** The scheduled one keeps a
-number approximately right between sign-ins. The manual one is the only thing that makes
-it right. **`stonksmithdb alerts` is the reminder.** The priced run's As Of is today's
-close, so `stale` never fires for it; the alert reads the units' own stamp instead, and
-once the newest count on an Ally account is older than `[ALERTS] units_days` (30 by
-default) it posts a banner asking for a `--manual-login` run, held for `repeat_days`
-like every other alert. The sign-in is still a person's job. The alert is what makes
-sure somebody is asked to do it.
-
-**Or take Ally off the scraper entirely.** If the account is linked in Monarch Money,
-the [`monarch`](brokers.md#monarch) broker reads it through Monarch's official connector
-with no browser after one sign-in, and schedules like SnapTrade. Use one or the other for
-the account, not both.
+What could be scheduled was `--from-prices`: the units the last signed-in run recorded,
+times today's close. The arithmetic stayed exact while the units went stale at the
+first deposit, which is the failure that looks like data, and it needed an alert of its
+own to say so. [`monarch`](brokers.md#monarch) reads the same account through Monarch's
+official connector, with current units and one sign-in, and schedules like SnapTrade.
+That is the line in the crontab now. A workspace that ran `ally` keeps an `ally.db`
+that is still read until it is moved; see
+[*Neither remedy touches what is already on disk*](brokers.md#neither-remedy-touches-what-is-already-on-disk).
 
 ---
 
 ## A scraper behind bot detection is replaced, not scheduled
 
 Some sign-ins reject a scripted attempt before the form renders, and put 2FA behind that.
-`--manual-login` is the way in, and it is a human at a browser by construction. No amount
-of scheduling changes that, and the answer is not to try.
+A human at a browser is the only way in, by construction. No amount of scheduling changes
+that, and the answer is not to try. Since 2.0 StonkSmith ships no browser at all, so a
+broker of this kind is now only ever one of your own.
 
-**`fidelity` was the worked example, and it is the reason this section exists.** It
+**`fidelity` was the first worked example, and `ally` the second.** It
 fronted its login with Akamai Bot Manager and ThreatMetrix; SnapTrade reached the same
 accounts through an API with no browser in it, which is exactly what takes an account
 from attended to unattended. StonkSmith stopped shipping the broker at 1.0 rather than
-keeping a scraper nobody could schedule.
+keeping a scraper nobody could schedule, and did the same for `ally` at 2.0 once Monarch
+reached it.
 [*When two brokers can reach the same account*](brokers.md#when-two-brokers-can-reach-the-same-account)
 is the procedure for any repeat of it — a broker of your own under
 `~/.stonksmith/brokers/` reaching accounts SnapTrade also covers is the same situation.
@@ -217,15 +174,10 @@ PATH=/usr/local/bin:/usr/bin:/bin
 58 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb alerts
 ```
 
-**There is no `ally` line: the `monarch` line reads Ally instead.** Ally honours no
-restored session, so the only schedulable Ally run was `--from-prices`, a repriced stale
-unit count; [`monarch`](brokers.md#monarch) reads the same account with current units
-through Monarch's official connector. One or the other for an account, never both. If
-Ally is not linked in Monarch, put `ally -M ally --from-prices --no-sheet --quiet` back in
-that slot, and see [*Ally on a schedule*](#ally-on-a-schedule-is-a-different-thing-from-ally).
-Nor is there a `fidelity` line: the broker
-went at 1.0, and a workspace that still has its database wants the move above rather than
-an entry here. Neither is an oversight to be corrected by adding a line.
+**There is no `ally` line: the `monarch` line reads Ally instead.** The `ally` broker
+went in 2.0 — see [*Ally was replaced, not scheduled*](#ally-was-replaced-not-scheduled).
+Nor is there a `fidelity` line: the broker went at 1.0. A workspace that still has either
+database wants the move above rather than an entry here. Neither is an oversight to be corrected by adding a line.
 
 `PATH` is set because cron's is short and `uv` usually is not on it. `cd` because the
 project is a `uv` workspace and `uv run` resolves it from the working directory.
@@ -307,9 +259,8 @@ still a secret as far as the login is concerned, so it posts an empty password,
 the site rejects it, and the run reports a failed login. Nothing in that points
 at the keychain.
 
-The other four entries are unaffected. `tsp` has no credential at all,
-`ally --from-prices` reads units out of the database and signs in to nothing,
-and both `stonksmithdb` steps read databases — Google's credentials are files
+The other entries are unaffected. `tsp` has no credential at all, and the
+`stonksmithdb` steps read databases — Google's credentials are files
 under `~/.config/gspread`, not keychain items. So a Mac running the crontab
 above gets four working entries, two failing ones, and a sheet that renders
 faithfully from two brokers that did not update.
@@ -383,9 +334,7 @@ happening, and this file opens by saying why that matters: a job that errors eve
 gets muted, and a muted job looks exactly like a job that is fine.
 
 The design makes it quieter still. The `Net Worth` series carries an account's last value
-forward for thirty days, and the `ally --from-prices` line reprices a unit count that a
-signed-in run recorded — possibly weeks ago. So a broker can go dark and the totals keep
-moving, the chart stays smooth, and every entry above exits `0`.
+forward for thirty days. So a broker can go dark and the totals keep moving, the chart stays smooth, and every entry above exits `0`.
 
 `stonksmithdb stale` is the entry that asks the other question. It reads the databases
 and nothing else — no login, no Sheets, no network — and exits `1` when any account's
@@ -462,14 +411,13 @@ morning with nothing imported by hand.
 laptop running a LaunchAgent that is usually nobody: the log is written and the
 night goes on. `stonksmithdb alerts` is the last entry because it is the one that
 reaches somebody who is not looking. It reads the same databases and posts one macOS
-notification when any of five things is true:
+notification when any of four things is true:
 
 | Rule | Fires when | Configured by |
 | --- | --- | --- |
 | Portfolio move | the total moved at least `portfolio_move`% between its two latest dates on the `Net Worth` axis | `[ALERTS] portfolio_move`, 3 |
 | Position move | one position's **price** moved at least `position_move`% between its two latest snapshots | `[ALERTS] position_move`, 10 |
 | Stale account | the same rule as `stale`, over `stale_days` | `[ALERTS] stale_days`, 7 |
-| Ally units unconfirmed | an Ally account's newest unit count is older than `units_days`, so the nightly `--from-prices` run is repricing a count no sign-in has checked | `[ALERTS] units_days`, 30 |
 | Allocation drift | a targeted class sits more than the band from its target | `[ALLOCATION] targets` and `drift_band` |
 
 A database that would not open is an alert too, and fails the run as it does for
@@ -537,7 +485,7 @@ than five.
 
 **Only SnapTrade carries new information at the open**, and that is worth stating plainly
 because three of the four entries look identical to their evening counterparts and are not.
-SnapTrade is a live API call returning current positions. TSP, the 529 and Ally all rest on
+SnapTrade is a live API call returning current positions. TSP, the 529 and `manual` rest on
 a published close that does not exist yet at 06:35, so their morning marks repeat
 yesterday's numbers under a new timestamp. They report their own `as_of` honestly and
 nothing is wrong with them — but reading a morning price into a 06:35 TSP row is the
@@ -587,8 +535,7 @@ into the 18:30 run would render it twelve hours before anyone opens a laptop, at
 point it is a file rather than a reminder — which is the entire thing it was built to be.
 
 It does not scrape, and that is deliberate rather than a limitation. At half past six the
-market is shut, TSP has not published, and the two browser-backed brokers want a human at
-a sign-in page. `brief` reads the databases and nothing else, so it takes about a second
+market is shut, TSP has not published, and Monarch has not synced overnight balances. `brief` reads the databases and nothing else, so it takes about a second
 and cannot fail in any of the ways the entries above can.
 
 **`gui/$(id -u)` matters twice over for this one.** The nightly agent needs it to read the
@@ -621,23 +568,9 @@ the two out of step at the first change.
 
 What that file already says, and what it means here:
 
-- **`Ally — valuing from published prices without a login` stands at `Yes`.** It read
-  `No` when this file was written, and the sharpest thing this section used to say —
-  that the one scheduled path recommended for Ally was the one path not verified — is no
-  longer true. It was run end to end on 2026-08-10, three times, against a real account
-  with nobody signed in. Two of those findings are what a crontab actually rests on. It
-  opens no browser, and the filesystem says so rather than the log: the same command
-  with the flag removed left session state behind, and these runs left the directory
-  empty. And against a database with no units on record it refuses and exits `1` instead
-  of valuing nothing — so a fresh machine, or a lost `ally.db`, mails you rather than
-  quietly reporting a smaller portfolio. **`Ally — one row per account across runs`
-  settled `Yes` alongside it**, which is the other thing a nightly entry leans on:
-  repeated runs added snapshots without adding accounts.
-  None of that makes the units any fresher, and the same runs are what pin the opposite.
-  The units' stamp held at the last sign-in's time across all three while the newest
-  snapshot's own time moved under it. The staleness this file leads with is therefore
-  real, does not drift younger as the snapshots accumulate, and is reported by nothing
-  except the line the run prints on every account it values.
+- **The `ally` rows were withdrawn at 2.0, with the broker.** Seven were `Yes` and one
+  was the finding that retired it: Ally refuses a restored session. Monarch's rows are
+  still to be earned by its first live sign-in.
 - **TSP's whole unattended path is confirmed live.** The share price download, the DFAS
   pay table's download *and* its parse, the contribution accrual and the database write
   were all run without a human on 2026-08-10, and every one of those rows now reads `Yes`.

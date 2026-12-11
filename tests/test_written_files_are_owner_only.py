@@ -6,7 +6,8 @@
 The modes were never set. The account databases, the config, the run log and the
 Playwright trace were all born at the process umask -- commonly 0644 -- while the
 page captures beside them were 0600, because the only chmod in the codebase lived
-in ``etc.browser_connection`` and only captures could reach it. A database holds
+in the browser layer and only captures could reach it. That layer is gone now;
+the rest of the files are not. A database holds
 every account number, balance and transaction the tool has ever recorded, which is
 the thing the keyring was protecting access to.
 
@@ -22,20 +23,16 @@ which is the right way round for a thing nobody is watching. If a Windows job is
 ever added, this file is where it lands first.
 """
 
-import contextlib
 import logging
 import tempfile
 import unittest
-from argparse import Namespace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import stonksmith.etc.browser_connection as browser_mod
 import stonksmith.etc.config as etc_config
 import stonksmith.helpers.sheets as sheets
 from config_isolation import UserConfigMixin
 from gspread_isolation import STUB_SPREADSHEET_ID
-from stonksmith.etc.browser_connection import BrowserConnection
 from stonksmith.etc.infrastructure import create_db_engine
 from stonksmith.etc.logger import StonkSmithAdapter
 from stonksmith.etc.permissions import (
@@ -154,113 +151,6 @@ class RunLogTests(_TempRoot):
         self._add_handler(path=path)
 
         self.assertEqual(path.stat().st_mode & 0o777, 0o644)
-
-
-class TraceAndProfileTests(_TempRoot):
-    """The two artifacts StonkSmith does not write but does cause to exist."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        patcher = patch.object(browser_mod, "playwright_path", self.tmp)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def _connection(self) -> BrowserConnection:
-        connection = BrowserConnection.__new__(BrowserConnection)
-        connection.logger = MagicMock()
-        connection.context = MagicMock()
-        connection.attached = True
-        connection.tracing_started = True
-        connection.trace_path = self.tmp / "Ally_trace.zip"
-        connection.browser = None
-        connection.page = None
-        connection.playwright = None
-        connection.args = Namespace(profile_dir=None)
-        return connection
-
-    def test_the_trace_is_owner_only(self) -> None:
-        # screenshots=True and snapshots=True: a DOM recording of a signed-in
-        # brokerage session, and the largest single file this tool writes.
-        connection = self._connection()
-        connection.context.tracing.stop.side_effect = lambda path: Path(
-            path
-        ).write_bytes(b"PK\x03\x04")
-
-        with (
-            patch.object(BrowserConnection, "save_response_log"),
-            patch.object(BrowserConnection, "save_session"),
-        ):
-            connection.teardown()
-
-        self.assertEqual(connection.trace_path.stat().st_mode & 0o777, OWNER_ONLY_FILE)
-
-    def test_the_default_profile_directory_is_owner_only(self) -> None:
-        connection = self._connection()
-        profile: Path = self.tmp / "chrome-profile"
-        profile.mkdir(mode=0o755)
-
-        with (
-            patch.object(BrowserConnection, "chrome_profile_dir", return_value=profile),
-            contextlib.suppress(Exception),
-        ):
-            connection.start_chromium(headed=False, channel=None)
-
-        self.assertEqual(profile.stat().st_mode & 0o777, OWNER_ONLY_DIR)
-
-    def test_a_profile_directory_the_operator_named_is_left_alone(self) -> None:
-        # --profile-dir can point at a real Chrome profile. Tightening that is a
-        # change to state this tool did not create, cannot put back, and which
-        # another process or another user may legitimately be reaching. This is
-        # the test that stops the guard being "simplified" away.
-        #
-        # Its own temporary directory rather than a named one beside self.tmp:
-        # it has to sit outside the patched playwright_path for the guard to be
-        # exercised at all, and a fixed name there collides between xdist
-        # workers and then races them on cleanup.
-        outside = tempfile.TemporaryDirectory()
-        self.addCleanup(outside.cleanup)
-        theirs: Path = Path(outside.name) / "their-chrome-profile"
-        theirs.mkdir(mode=0o755)
-        connection = self._connection()
-
-        with (
-            patch.object(BrowserConnection, "chrome_profile_dir", return_value=theirs),
-            contextlib.suppress(Exception),
-        ):
-            connection.start_chromium(headed=False, channel=None)
-
-        self.assertEqual(theirs.stat().st_mode & 0o777, 0o755)
-
-    def test_a_profile_directory_reached_through_dot_dot_is_left_alone(self) -> None:
-        # is_relative_to() reads path components and does not walk them, so
-        # `<playwright_path>/../<name>` satisfies it while pointing somewhere
-        # else entirely. Spelled the way an operator plausibly would: a profile
-        # kept beside StonkSmith's own state rather than inside it.
-        #
-        # Both directories live inside this test's own temporary root, so the
-        # traversal is real and there is still nothing shared between workers.
-        nested: Path = self.tmp / "playwright"
-        nested.mkdir()
-        theirs: Path = self.tmp / "beside-it"
-        theirs.mkdir(mode=0o755)
-
-        escaped: Path = nested / ".." / theirs.name
-        self.assertTrue(
-            escaped.is_relative_to(nested),
-            "the lexical check has to pass here, or this test proves nothing",
-        )
-        self.assertEqual(escaped.resolve(), theirs.resolve())
-
-        connection = self._connection()
-
-        with (
-            patch.object(browser_mod, "playwright_path", nested),
-            patch.object(BrowserConnection, "chrome_profile_dir", return_value=escaped),
-            contextlib.suppress(Exception),
-        ):
-            connection.start_chromium(headed=False, channel=None)
-
-        self.assertEqual(theirs.stat().st_mode & 0o777, 0o755)
 
 
 class GoogleCredentialTests(UserConfigMixin, _TempRoot):

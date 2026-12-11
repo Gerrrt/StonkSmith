@@ -57,14 +57,14 @@ BROKER_NAME = "manual"
 #: a recurring contribution is priced at the close on the day it posted, and a
 #: unit count six months old needs six months of closes to price what went in
 #: since. A month outside the window is skipped and said, never counted at zero.
-#: The same feed Ally's --from-prices reprices against, deliberately: two
-#: brokers valuing positions from two different price sources would disagree
-#: about the same fund on the same day.
+#: The same feed `helpers.quotes` parses, deliberately: two brokers valuing
+#: positions from two different price sources would disagree about the same
+#: fund on the same day.
 QUOTE_URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=1y"
 )
 
-#: Be identifiable. Same shape as the TSP broker's and Ally's, and on the same
+#: Be identifiable. Same shape as the TSP broker's, and on the same
 #: reasoning: this is public data and there is no reason to be coy about who is
 #: asking for it.
 QUOTE_USER_AGENT = (

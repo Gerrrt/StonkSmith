@@ -15,7 +15,7 @@ control that stops being true is a bug in this file.
 | Asset | Where it lives | Why it matters |
 | --- | --- | --- |
 | Brokerage secrets: the Schwab 529 password, the SnapTrade consumer key | OS keyring, under the service `stonksmith` | Account access. SnapTrade's key reads every linked brokerage |
-| Signed-in browser sessions | `~/.stonksmith/playwright/`: Chromium profiles, Playwright traces, the saved Ally session | A live session is account access without the password |
+| A leftover signed-in browser session, on installs that ran the `ally` scraper before 2.0 | `~/.stonksmith/playwright/`: Chromium profiles, Playwright traces, the saved Ally session. Nothing writes or reads it since 2.0; every run keeps it `0700` and names it until the operator deletes it | A live session is account access without the password, for as long as Ally honours it |
 | Google refresh token | `~/.config/gspread/authorized_user.json` | Write access to the operator's Sheets |
 | The portfolio: balances, holdings, cost basis, transactions, account and beneficiary names | `~/.stonksmith/workspaces/*.db`, `stonksmith.conf`, the brief under `reports/`, the run logs | Financial privacy, and a map for targeting the operator |
 | The integrity of the numbers | The same databases, and the sheet | A wrong total that looks right is the failure the whole project is built against |
@@ -48,10 +48,9 @@ flowchart LR
     CLI --> CONF[stonksmith.conf, 0600]
     CLI --> BRIEF[brief .html, 0600]
     CLI -->|exec_module| PLUG[~/.stonksmith/brokers + modules]
-    CLI --> PW[Playwright / Chromium profile]
     AGENT[LaunchAgents] --> CLI
   end
-  PW -->|HTTPS, scraped DOM| ALLY[Ally]
+  CLI -->|HTTPS, OAuth, MCP| MON[Monarch MCP connector]
   CLI -->|HTTPS| SCH[Schwab 529]
   CLI -->|HTTPS, SDK| SNAP[SnapTrade API]
   CLI -->|HTTPS, public data| PUB[Yahoo chart feed, tsp.gov, dfas.mil]
@@ -121,7 +120,6 @@ in `SECURITY.md`'s accepted risks.
 | T | A spoofed price or a block page parsed as data | HTTPS with certificate verification left on (nothing sets `verify=False`). A block page that parses to no rows is reported, never valued at zero | Closed for network spoofing. A wrong price from a genuine feed is out of scope |
 | S / I | Another process on the machine claims Wealthfolio's port while the app is closed, and is handed the token `wealthfolio --push` sends | The port is read only from Wealthfolio's `mcp.lock`, which must be a regular file this user owns and nobody else can write, naming a live process that is this user's. With no such file, no request is made. The client ignores proxy settings and follows no redirect (`tests/test_wealthfolio_push_saves_only_what_it_can_name.py`) | Residual: a lock file left by a crash whose pid has been reused by another of the operator's processes, while something else holds the port |
 | T | A push into Wealthfolio drops a position or books it at zero cost | Only assets Wealthfolio already holds in that account are named; an unknown or ambiguous symbol leaves the account unpushed. An unknown cost carries Wealthfolio's stored one. A preview with errors is never committed | Closed |
-| S | Ally's bot detection treats StonkSmith as an automated login | The human signs in. StonkSmith attaches over CDP afterwards | Residual: the CDP port is drivable by any local process while it is open |
 
 ### Supply chain and release
 

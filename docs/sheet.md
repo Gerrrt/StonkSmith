@@ -299,8 +299,8 @@ worth over time is made of. Same first four columns again.
 
 The other three tabs each render what some source said. This one renders what
 your portfolio was worth on a date, and no source ever says that — because
-**your brokers do not scrape on the same day.** Ally needs a manual sign-in and
-may go a week. TSP runs unattended. SnapTrade runs whenever you run it.
+**your brokers do not scrape on the same day.** Schwab 529 runs when somebody
+runs it and may go a week. TSP runs unattended. SnapTrade runs whenever you run it.
 
 So the obvious construction is wrong. Group the stored snapshots by date and
 total them, and a date on which only TSP ran holds only TSP's money. Chart it
@@ -324,8 +324,8 @@ of it:
   the series rather than persisting at a stale value. Crossing a weekend is not
   crossing a quarter. Thirty rather than the dashboard's seven-day staleness
   threshold, deliberately: seven is right for "should a human look at this" and
-  wrong for "may this still be counted", because Ally routinely goes longer than
-  a week and a seven-day horizon would drop a live account and restore it a run
+  wrong for "may this still be counted", because a broker somebody runs by hand
+  routinely goes longer than a week and a seven-day horizon would drop a live account and restore it a run
   later — reintroducing the collapse as the fix for it.
 - **An account that did not exist yet is absent, not zero.** No row is emitted
   for a date before that account's first reading. Zero and absent are different,

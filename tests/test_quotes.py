@@ -3,11 +3,9 @@
 
 """Valuing a holding from a published price, without asking the broker.
 
-Ally cannot reuse a session -- nine runs settled that, and
-docs/live-verification.md records it -- so a daily unattended Ally run cannot
-scrape. What it can do is what the TSP module already does: multiply a known
-unit count by a published price. The unit count comes from the last run that
-did sign in; the price comes from here.
+The manual broker values what the config states -- a unit count -- at a
+published close, the same way the TSP module values its funds. The unit count
+comes from the operator; the price comes from here.
 
 Two things in the feed would each produce a wrong number quietly rather than
 an error, and both are pinned below.
@@ -27,12 +25,10 @@ import datetime as dt
 import json
 import unittest
 
-from stonksmith.etc.records import Holding
 from stonksmith.helpers.quotes import (
     QuotesUnavailable,
     close_on,
     daily_closes,
-    repriced,
     value_of,
 )
 
@@ -243,91 +239,6 @@ class Valuing(unittest.TestCase):
 
     def test_no_units_is_no_value(self) -> None:
         self.assertEqual(value_of(units=0.0, price=19.88), 0.0)
-
-
-class Repricing(unittest.TestCase):
-    """The units are the broker's; the price is the market's.
-
-    Ally will not reuse a session, but a unit count does not change between
-    deposits and a published price does not need a login. The real position is
-    125.000 units of SWPPX, which Ally itself marked at $19.88 for $2,485.00 --
-    the same close the feed publishes, to the cent.
-    """
-
-    def _swppx(self, units: float | None = 125.000) -> Holding:
-        return Holding(
-            symbol="SWPPX",
-            name="Schwab S&P 500 Index",
-            units=units,
-            price=19.88,
-            value=2485.00,
-            cost_basis=2500.00,
-        )
-
-    def test_it_agrees_with_the_broker_on_the_broker_s_own_numbers(self) -> None:
-        """The check that matters: same units, same close, same total."""
-        prices = daily_closes(payload=_payload())
-        found = repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 7))
-
-        self.assertIsNotNone(found)
-        self.assertEqual(found[0].value, 2485.00)
-
-    def test_the_price_date_comes_back_with_it(self) -> None:
-        """Both halves age separately, so both have to be reportable."""
-        prices = daily_closes(payload=_payload())
-        found = repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 7))
-
-        self.assertEqual(found[1], dt.date(2026, 8, 6))
-
-    def test_the_units_are_left_alone(self) -> None:
-        """This values a position; it does not pretend to know it changed."""
-        prices = daily_closes(payload=_payload())
-        found = repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 7))
-
-        self.assertEqual(found[0].units, 125.000)
-
-    def test_everything_else_survives(self) -> None:
-        """A reprice must not quietly drop the cost basis it did not compute."""
-        prices = daily_closes(payload=_payload())
-        found = repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 7))
-
-        self.assertEqual(found[0].symbol, "SWPPX")
-        self.assertEqual(found[0].cost_basis, 2500.00)
-
-    def test_a_new_price_moves_the_value(self) -> None:
-        prices = daily_closes(payload=_payload())
-        found = repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 5))
-
-        self.assertEqual(found[0].price, 19.91)
-        self.assertEqual(found[0].value, 2488.75)
-
-    def test_the_original_is_untouched(self) -> None:
-        """Holding is frozen; repricing returns a new one."""
-        prices = daily_closes(payload=_payload())
-        original = self._swppx()
-        repriced(holding=original, prices=prices, day=dt.date(2026, 8, 5))
-
-        self.assertEqual(original.price, 19.88)
-
-    def test_unknown_units_is_none_not_zero(self) -> None:
-        """Zero is a real balance. "We do not know" is not, and must not
-        be made to look like one.
-        """
-        prices = daily_closes(payload=_payload())
-
-        self.assertIsNone(
-            repriced(
-                holding=self._swppx(units=None), prices=prices, day=dt.date(2026, 8, 7)
-            )
-        )
-
-    def test_no_published_price_is_none(self) -> None:
-        """Before the fund had a price, it had no value to report."""
-        prices = daily_closes(payload=_payload())
-
-        self.assertIsNone(
-            repriced(holding=self._swppx(), prices=prices, day=dt.date(2026, 8, 1))
-        )
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ There is no `database` or `db_navigator` module: BrokerLoader falls back to
 `etc.broker_db.BrokerDatabase` and `etc.broker_nav.BrokerNavigator`, which is
 all the deleted ones ever were.
 
-``Schwab529plan`` is exported lazily, matching brokers/ally. This module's own
+``Schwab529plan`` is exported lazily, matching brokers/snaptrade. This module's own
 imports are cheap, but keeping one pattern means a future heavyweight import cannot
 quietly add startup cost to every run.
 """

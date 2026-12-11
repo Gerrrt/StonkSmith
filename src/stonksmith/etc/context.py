@@ -125,11 +125,12 @@ class SnapshotReadDbProtocol(SnapshotDbProtocol, Protocol):
     run observed. Modules test for this one and fall back, as they already do
     for SnapshotDbProtocol.
 
-    What wants it: a broker whose session cannot be reused. Ally refuses a
-    restored session however it is stored, so a daily run cannot scrape -- but
-    a unit count does not change between deposits, and a published price needs
-    no login. Reading the last observed units is what makes that possible, and
-    it is the one thing a write-only interface cannot provide.
+    What wants it: a broker whose session cannot be reused. A unit count does
+    not change between deposits, and a published price needs no login, so a
+    module can value today's position from the units a previous signed-in run
+    observed. Reading those back is the one thing a write-only interface cannot
+    provide. The `ally` module was the first to rely on this; it went in 2.0
+    and the protocol stays, because the need is not specific to Ally.
     """
 
     def get_snapshots(
