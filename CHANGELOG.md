@@ -9,6 +9,16 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **A capture-the-flag lab.** `lab/stonksmith_lab.py` is a deliberately
+  vulnerable, standard-library-only copy of StonkSmith's web-facing surface
+  with five challenges (SQL injection, CSV formula injection, path traversal,
+  stored XSS, IDOR) and a write-up for each in `lab/writeups/`. `--patch`
+  switches each fix on, and a test sends every write-up's exploit to both
+  versions. It binds only to loopback, seeds invented data in a private
+  temporary directory, and is excluded from the sdist; the wheel never held it.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

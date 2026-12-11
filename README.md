@@ -162,6 +162,11 @@ specific; the path to the rendered brief is printed at the end.
   nine more issues, and each is fixed the same way.
   [`docs/security-case-study.md`](docs/security-case-study.md) tells the
   story of both passes in one short read.
+- **A CTF lab to practise on.** [`lab/`](lab/README.md) is a deliberately
+  vulnerable StonkSmith with five flag challenges (SQL injection, CSV formula
+  injection, path traversal, stored XSS and IDOR), each with a write-up that
+  ends at the real app's fix. It listens only on loopback, uses invented data,
+  and never ships in a release.
 - **Secrets in the OS keyring, data owner-only.** Credentials never touch the
   databases or config. Every file StonkSmith writes is `0600`, every directory
   `0700`, and the rendered brief carries a `default-src 'none'`

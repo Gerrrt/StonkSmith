@@ -102,6 +102,13 @@ requires = [ "hatchling" ]
 # `brokers`, `main`. Naming the package directory instead ships exactly one name.
 packages = [ "src/stonksmith" ]
 
+[tool.hatch.build.targets.sdist]
+# lab/ is a deliberately vulnerable copy of StonkSmith for practice. The wheel
+# never sees it (`packages` above names one directory), but the sdist takes every
+# file git does not ignore, so it has to be left out here by name.
+# tests/test_the_lab_never_ships.py holds both halves of that.
+exclude = [ "/lab" ]
+
 [tool.pytest.ini_options]
 addopts = [ "-ra", "--strict-config", "--strict-markers" ]
 # A warning the suite does not notice is a warning that becomes a breakage on
@@ -213,6 +220,9 @@ max-complexity = 12
 # operator tools, not part of the shipped package -- the same reason [tool.ty.src]
 # excludes them.
 "scripts/*" = [ "INP" ]
+# The lab is vulnerable on purpose: S would flag the challenges, which are the
+# point. It is a single script run by hand, not a package, so INP does not apply.
+"lab/*" = [ "INP", "S" ]
 # Reaching past an underscore is what a test of internal behaviour does. SLF
 # stays on for src/, which is where it earns its place.
 "tests/*" = [
@@ -235,4 +245,5 @@ root = [ "./src" ]
 # scripts/ are one-off operator tools, not part of the shipped package: they are
 # run by hand, some via `uv run --with <pkg>` against dependencies StonkSmith
 # does not install, and none of them is imported by src.
-exclude = [ "tests", "scripts" ]
+# lab/ is a hand-run practice target outside the package, checked by its tests.
+exclude = [ "tests", "scripts", "lab" ]
