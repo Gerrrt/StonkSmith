@@ -9,8 +9,10 @@ the two disagree.
 
 ## [Unreleased]
 
-**Breaking: the next release is 2.0.0.** It removes a shipped broker and a base
-class a broker of your own could subclass, which is what a major version is for.
+## [2.0.0] - 2026-12-11
+
+**Breaking.** This release removes a shipped broker and a base class a broker
+of your own could subclass, which is what a major version is for.
 [*Upgrading to 2.0*](README.md#upgrading-to-20) is the checklist.
 
 ### Added
@@ -1001,7 +1003,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.0.0
 [1.1.1]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.0.0

@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 1.1.1
-Codename: Felicity Smoak
+Version : 2.0.0
+Codename: Frank Castle
 
 Brokers:
   Available Brokers
