@@ -13,6 +13,16 @@ the two disagree.
 class a broker of your own could subclass, which is what a major version is for.
 [*Upgrading to 2.0*](README.md#upgrading-to-20) is the checklist.
 
+### Added
+
+- **A capture-the-flag lab.** `lab/stonksmith_lab.py` is a deliberately
+  vulnerable, standard-library-only copy of StonkSmith's web-facing surface
+  with five challenges (SQL injection, CSV formula injection, path traversal,
+  stored XSS, IDOR) and a write-up for each in `lab/writeups/`. `--patch`
+  switches each fix on, and a test sends every write-up's exploit to both
+  versions. It binds only to loopback, seeds invented data in a private
+  temporary directory, and is excluded from the sdist; the wheel never held it.
+
 ### Removed
 
 - **The `ally` broker is gone.** Ally Invest reaches the workspace through the
