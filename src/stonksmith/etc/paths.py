@@ -20,7 +20,10 @@ stonksmith_path = Path("~/.stonksmith").expanduser()
 logs_path: Path = stonksmith_path / "logs"
 home_path = Path("~").expanduser()
 ws_path: Path = stonksmith_path / "workspaces"
-playwright_path: Path = stonksmith_path / "playwright"
+#: Where the removed browser layer kept its sessions, profiles and traces.
+#: Nothing writes here since 2.0; setup_tool() only keeps an old one 0700 and
+#: names it so the operator can delete it.
+retired_browser_path: Path = stonksmith_path / "playwright"
 workspace_dir: Path = ws_path
 cert_path: Path = stonksmith_path / "stonksmith.pem"
 config_path: Path = stonksmith_path / "stonksmith.conf"

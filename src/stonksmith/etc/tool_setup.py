@@ -6,9 +6,42 @@ import shutil
 from pathlib import Path
 
 from stonksmith.etc.logger import StonkSmithAdapter
-from stonksmith.etc.paths import config_path, etc_path, managed_dirs, stonksmith_path
+from stonksmith.etc.paths import (
+    config_path,
+    etc_path,
+    managed_dirs,
+    retired_browser_path,
+    stonksmith_path,
+)
 from stonksmith.etc.permissions import OWNER_ONLY_DIR, restrict, restrict_dir
 from stonksmith.etc.stonksmithdb import initialize_db
+
+
+def retired_browser_data(logger: StonkSmithAdapter) -> None:
+    """
+    Keep what the removed browser broker left behind owner-only, and say so.
+
+    ~/.stonksmith/playwright held the `ally` scraper's saved session -- cookies
+    for a signed-in Ally session -- along with Chrome profiles and Playwright
+    traces. The broker and the browser layer went in 2.0, so nothing creates
+    this directory any more and nothing reads it. It is not deleted here:
+    removing an operator's files is a decision for the operator. Until they
+    make it, the directory stays 0700 and every run names it, because a stale
+    browser session nobody remembers is exactly the file worth not forgetting.
+    :param logger: Where the notice goes
+    """
+
+    if not retired_browser_path.is_dir():
+        return
+
+    restrict_dir(path=retired_browser_path)
+    logger.highlight(
+        msg=(
+            f"[*] {retired_browser_path} is left over from the removed ally "
+            "broker and holds its saved browser session. Nothing reads it now; "
+            "delete it when you no longer need it."
+        )
+    )
 
 
 def setup_tool(logger: StonkSmithAdapter) -> None:
@@ -46,7 +79,6 @@ def setup_tool(logger: StonkSmithAdapter) -> None:
         "modules",
         "brokers",
         "workspaces",
-        "playwright",
     )
 
     for folder in folders:
@@ -55,11 +87,11 @@ def setup_tool(logger: StonkSmithAdapter) -> None:
             logger.highlight(msg=f"[*] Creating missing folder: {folder}")
             folder_path.mkdir(mode=OWNER_ONLY_DIR, parents=True, exist_ok=True)
 
-        # Outside the branch: playwright/ is the one that matters most and it
-        # already exists on every install. It holds the Chrome profiles and the
-        # Playwright traces, neither of which this tool writes -- so the
-        # directory mode is the only control that reaches them.
+        # Outside the branch, so a directory that already exists at a looser
+        # mode is repaired rather than left as an older install made it.
         restrict_dir(path=folder_path)
+
+    retired_browser_data(logger=logger)
 
     initialize_db(logger=logger)
 

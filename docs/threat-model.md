@@ -56,7 +56,7 @@ against the same assets.
 | The Monarch sign-in: client id, access token, refresh token | OS keyring, one entry `monarch:oauth` | A refresh token renews itself unattended, so it is long-lived account access to everything Monarch aggregates |
 | The Wealthfolio Personal Access Token | OS keyring | Read and write on the operator's Wealthfolio holdings |
 | The backup identity (age X25519 private key) | Off the machine, by design (`docs/backups.md`) | The one thing that opens every archive |
-| Signed-in browser sessions | `~/.stonksmith/playwright/`: Chromium profiles, Playwright traces, the saved Ally session | A live session is account access without the password |
+| A leftover signed-in browser session, on installs that ran the `ally` scraper before 2.0 | `~/.stonksmith/playwright/`: Chromium profiles, Playwright traces, the saved Ally session. Nothing writes or reads it since 2.0; every run keeps it `0700` and names it until the operator deletes it | A live session is account access without the password, for as long as Ally honours it |
 | Google refresh token | `~/.config/gspread/authorized_user.json` | Write access to the operator's Sheets |
 | The portfolio: balances, holdings, cost basis, transactions, account and beneficiary names | `~/.stonksmith/workspaces/*.db`, `stonksmith.conf`, the brief under `reports/`, the run logs, `wealthfolio` CSV exports, backup archives | Financial privacy, and a map for targeting the operator |
 | The integrity of the numbers | The same databases, the sheet, and Wealthfolio | A wrong total that looks right is the failure the whole project is built against |
@@ -85,7 +85,6 @@ flowchart LR
     CLI --> CONF[stonksmith.conf, 0600]
     CLI --> OUT[brief .html, exports, logs, 0600]
     CLI -->|exec_module| PLUG[~/.stonksmith/brokers + modules]
-    CLI --> PW[Playwright / Chromium profile]
     CLI -->|argv| OSA[osascript notification]
     AGENT[LaunchAgents: nightly, open, morning] --> CLI
     CLI -->|HTTP 127.0.0.1, PAT| WF[Wealthfolio MCP]
@@ -93,7 +92,6 @@ flowchart LR
   end
   OSA -->|lock screen| SCREEN[Anyone at the machine]
   CLI -->|age ciphertext| BK[(Backup directory, maybe synced)]
-  PW -->|HTTPS, scraped DOM| ALLY[Ally]
   CLI -->|HTTPS| SCH[Schwab 529]
   CLI -->|HTTPS, SDK| SNAP[SnapTrade API]
   CLI -->|HTTPS, OAuth + PKCE, MCP| MON[Monarch MCP]
@@ -208,7 +206,7 @@ run after that only refreshes (`etc/mcp_client.py`).
 | --- | --- | --- | --- | --- |
 | TM-70 | E | A LaunchAgent plist altered to run something else (T1543.001) | It lives in `~/Library/LaunchAgents`, writable only by the operator | Out of scope (A2) |
 | TM-71 | D | A source stops answering and nobody notices | `stale` exits non-zero, and the alerts step turns a stale account into a banner | Closed |
-| TM-72 | S | Ally's bot detection treats StonkSmith as an automated login | The human signs in. StonkSmith attaches over CDP afterwards. The schedule reads Ally through Monarch instead of scraping it | Residual: the CDP port is drivable by any local process while it is open |
+| TM-72 | S | Ally's bot detection treats StonkSmith as an automated login | Retired in 2.0 with the `ally` scraper and the browser layer. Ally is read through Monarch's official connector, and nothing opens a CDP port | Closed by removal |
 
 ### Code that StonkSmith executes
 
@@ -310,7 +308,6 @@ laptop, so likelihood is judged for that setting, not for a shared server.
 | TM-17 | Monarch token can write | 1 | 3 | 3 | **Reduce.** Request only `mcp:read` at sign-in rather than every advertised scope, then re-sign-in once. Until then: choose read-only on the consent screen |
 | TM-109 | No secret scanning | 1 | 3 | 3 | **Reduce.** Turn on GitHub secret scanning and push protection, or add a scanner to CI |
 | TM-35 | Unencrypted disk | 1 | 3 | 3 | **Transfer** to the OS: FileVault or LUKS, as `SECURITY.md` says |
-| TM-72 | CDP port drivable by any local process | 1 | 3 | 3 | **Accept.** Close the window after the run. The schedule no longer needs CDP at all |
 | TM-50 | Stale `mcp.lock` with a reused pid | 1 | 2 | 2 | **Accept.** Needs a crash, a pid reuse and a listener on the port at once |
 | TM-44 | Forged backup restores as an extra workspace | 1 | 2 | 2 | **Accept.** Nothing is overwritten, and the drill shows row counts |
 | TM-02 | Legacy plaintext in free disk space | 1 | 2 | 2 | **Accept** with FDE. Affects only databases from before the keyring split |

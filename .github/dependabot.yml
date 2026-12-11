@@ -12,9 +12,9 @@ updates:
     schedule:
       interval: weekly
     # Minor and patch bumps arrive as one pull request rather than a dozen.
-    # Majors stay on their own, because those are the ones worth reading -- the
-    # playwright-stealth 1.x pin in pyproject.toml exists because a major broke
-    # on Python 3.14, and that is not a diff to skim in a batch of fifteen.
+    # Majors stay on their own, because those are the ones worth reading -- a
+    # major that breaks on Python 3.14 is not a diff to skim in a batch of
+    # fifteen, and one already has.
     groups:
       minor-and-patch:
         patterns: [ "*" ]

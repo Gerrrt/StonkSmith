@@ -49,6 +49,51 @@ UNKNOWN_VERSION: str = "unknown"
 #: this one, which is the only reason it is safe to keep both.
 CODENAME: str = "Felicity Smoak"
 
+#: Brokers that used to ship, and what reads their accounts now. Without this,
+#: `stonksmith ally` in a crontab written before 2.0 fails as argparse's
+#: "invalid choice" -- a message that reads like a typo rather than a removal,
+#: and says nothing about where the account went. A broker of your own under
+#: ~/.stonksmith/brokers with one of these names is still discovered and runs;
+#: this only speaks when nothing answers to the name.
+RETIRED_BROKERS: dict[str, str] = {
+    "ally": (
+        "The ally broker was removed in 2.0. Ally Invest is read by the monarch "
+        "broker now, through Monarch's official connector; README.md, "
+        "'Upgrading to 2.0', has the steps, including moving ally.db out of "
+        "the workspace."
+    ),
+    "fidelity": (
+        "The fidelity broker was removed in 1.0. Fidelity accounts are read by "
+        "the snaptrade broker; see docs/brokers.md, 'When two brokers can reach "
+        "the same account'."
+    ),
+}
+
+
+def retired_broker(argv: list[str], available: set[str]) -> str | None:
+    """
+    What to say when the broker asked for is one that no longer ships.
+
+    The broker is the first argument that is not a flag: every option the
+    top-level parser takes is a bare switch, so nothing before the broker name
+    carries a value that could be mistaken for one.
+    :param argv: The arguments after the program name
+    :param available: The broker names that registered a subparser this run
+    :return: The removal notice, or None when the name is not a retired one
+    :rtype: str | None
+    """
+
+    for arg in argv:
+        if arg.startswith("-"):
+            continue
+
+        if arg in available:
+            return None
+
+        return RETIRED_BROKERS.get(arg)
+
+    return None
+
 
 def get_version() -> str:
     """
@@ -188,7 +233,7 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
 
     # --verbose, --debug and --quiet are declared on the top-level parser too,
     # so they work on either side of the broker name: `stonksmith --verbose
-    # ally` and `stonksmith ally --verbose` both do the same thing. Only
+    # tsp` and `stonksmith tsp --verbose` both do the same thing. Only
     # the former used to parse, which reads as arbitrary next to -M/-u/-p/-id,
     # which only work after it.
     #
@@ -267,5 +312,14 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
     if len(sys.argv) == 1:
         parser.print_help()
         raise SystemExit(0)
+
+    notice: str | None = retired_broker(
+        argv=sys.argv[1:], available=set(subparsers.choices)
+    )
+
+    if notice is not None:
+        # parser.error() rather than a log line: the same exit status 2 an
+        # unknown broker always had, so a wrapper keyed on it behaves the same.
+        parser.error(notice)
 
     return parser.parse_args()

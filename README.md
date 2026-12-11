@@ -38,7 +38,7 @@
 $ uv run stonksmith --help
 usage: stonksmith [-h] [--verbose] [--debug] [--quiet] [--no-sheet]
                   [--version]
-                  {ally,manual,monarch,schwab529plan,snaptrade,tsp} ...
+                  {manual,monarch,schwab529plan,snaptrade,tsp} ...
 
 ==================================================
 __ _               _     __           _ _   _
@@ -57,8 +57,7 @@ Codename: Felicity Smoak
 Brokers:
   Available Brokers
 
-  {ally,manual,monarch,schwab529plan,snaptrade,tsp}
-    ally                Brokerage accounts at https://live.invest.ally.com
+  {manual,monarch,schwab529plan,snaptrade,tsp}
     manual              Accounts you can see but cannot scrape, valued from published prices
     monarch             Accounts Monarch Money aggregates, via its official MCP connector
     schwab529plan       College Savings Account at https://www.schwab529plan.com
@@ -82,6 +81,7 @@ Brokers:
       <ul>
         <li><a href="#prerequisites">Prerequisites</a></li>
         <li><a href="#installation">Installation</a></li>
+        <li><a href="#upgrading-to-20">Upgrading to 2.0</a></li>
       </ul>
     </li>
     <li>
@@ -224,14 +224,14 @@ Your own brokers and modules import from `stonksmith.` — see
 deprecation until 1.0 and are not any more; a file still on them is reported by
 name and skipped for that run.
 
-Brokers come in three shapes. A **scraper** posts a form and reads the response,
-and subclasses `Connection`: Schwab 529. A **browser-backed** broker has a login
-guarded by bot detection, a session worth keeping between runs, and a page that
-only exists after JavaScript has run; it subclasses `BrowserConnection`, which
-owns the whole Playwright lifecycle: Ally. An **API-backed** broker
+Brokers come in two shapes. A **scraper** posts a form and reads the response,
+and subclasses `Connection`: Schwab 529. An **API-backed** broker
 has no login at all — its key lives in config and the OS keyring — and
-subclasses `ApiConnection`: SnapTrade, and TSP, which holds no key either
-because the data it reads is published.
+subclasses `ApiConnection`: SnapTrade, Monarch, and TSP, which holds no key
+either because the data it reads is published. There used to be a third,
+**browser-backed** shape, `BrowserConnection`, which drove Playwright past a
+bot-detected login. Ally was the last broker that needed it, and both went in
+2.0 ([*Upgrading to 2.0*](#upgrading-to-20)).
 
 What a module is handed and what it must return is
 [`docs/modules.md`](docs/modules.md); `src/stonksmith/modules/example.py` is the annotated
@@ -272,7 +272,6 @@ template.
 
 [![Python][python-shield]][python-url]
 [![uv][uv-shield]][uv-url]
-[![Playwright][playwright-shield]][playwright-url]
 [![SQLAlchemy][sqlalchemy-shield]][sqlalchemy-url]
 [![Google Sheets][sheets-shield]][sheets-url]
 [![SnapTrade][snaptrade-shield]][snaptrade-url]
@@ -286,9 +285,8 @@ template.
 
 ### Prerequisites
 
-Python 3.14 and [uv][uv-url]. Ally drives a real browser, so it alone needs the
-Playwright runtime; the other four brokers need nothing beyond the install
-below.
+Python 3.14 and [uv][uv-url]. No broker drives a browser any more, so there is
+no browser runtime to install.
 
 ### Installation
 
@@ -310,16 +308,32 @@ Both are supported and both stay current — see
 [Supported versions](SECURITY.md#supported-versions). Every command below is
 written for the clone, so drop the `uv run` if you installed the tool.
 
-Then, if you intend to use Ally:
+### Upgrading to 2.0
 
-```bash
-uv run playwright install firefox
-```
+**The `ally` broker is gone, and so is the browser layer it was the last user
+of.** Ally Invest is read by [`monarch`](docs/brokers.md#monarch) now, through
+Monarch's official connector, unattended. If you still ran `ally`:
 
-Run that again after any `uv sync` that moves Playwright. Each release pins a
-new browser revision, so an already-installed Firefox stops satisfying it and
-the next run fails with `Could not start browser`, naming an executable that is
-not there.
+1. **Set up `monarch` first** if you have not — link Ally in Monarch, name the
+   account under `[MONARCH] accounts`, and run
+   `uv run stonksmith monarch -M monarch --sign-in` once.
+2. **Delete any `ally` line** from your crontab or scripts.
+   `stonksmith ally` now exits `2` with a notice pointing here.
+3. **Move `ally.db` out of the workspace.** It is still read, so until it goes
+   the account counts twice — once from Monarch, once frozen at the last
+   scrape — and `stale` reports it every night. It is not recreated once moved.
+   See [*Neither remedy touches what is already on disk*](docs/brokers.md#neither-remedy-touches-what-is-already-on-disk).
+4. **Delete `~/.stonksmith/playwright`** when you no longer want it. It holds
+   the old scraper's saved Ally session and Chrome profiles. Nothing reads it
+   now; every run names it until it is gone.
+5. **`[ALERTS] units_days` does nothing now** and can be removed. It belonged
+   to the Ally sign-in alert, which went with the broker. Leaving it costs
+   nothing.
+
+A broker of your own under `~/.stonksmith/brokers` that subclassed
+`BrowserConnection` will no longer load: the class, Playwright and
+playwright-stealth are no longer installed. Every other broker and module
+contract is unchanged. The [changelog](CHANGELOG.md) has the rest.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -348,16 +362,15 @@ uv run stonksmith schwab529plan -M schwab529plan -id 1
 
 ### Brokers
 
-Six brokers ship, and they do not work alike — one needs you to sign in by
-hand every time, one needs no credential at all. Five of them have a chapter in
+Five brokers ship, and they do not work alike — one needs a browser step every
+few weeks, one needs no credential at all. Four of them have a chapter in
 [`docs/brokers.md`](docs/brokers.md) saying what they need and what a run does,
-and this table is the index into it. The sixth is `manual`, which has no login
+and this table is the index into it. The fifth is `manual`, which has no login
 to describe: it values accounts you can see but cannot scrape, from a unit count
 you state in the config and a published price.
 
 | Broker | Shape | What it needs from you |
 | --- | --- | --- |
-| [Ally Invest](docs/brokers.md#ally-invest) | Browser | A manual sign-in **every** scrape — Ally honours no restored session. `--from-prices` revalues between scrapes with no browser at all |
 | [Monarch](docs/brokers.md#monarch) | API | A Monarch Money subscription with the account linked there, and one browser sign-in. Reads Ally Invest unattended, which nothing else here can. Only the accounts you name are synced |
 | [SnapTrade](docs/brokers.md#snaptrade) | API | A free Personal API key, and one browser step per brokerage every few weeks. Covers Schwab, Fidelity, Vanguard and the rest through one key |
 | [Schwab 529](docs/brokers.md#schwab-529) | Scraper | A stored credential. A form post and two page reads — no browser, nothing to expire |
@@ -596,7 +609,6 @@ after that the portfolio has stopped updating with nothing to say so.
 | `tsp` | Yes. No credential in the daily path |
 | `snaptrade` | Yes, until the connection expires — a browser step every few weeks |
 | `schwab529plan` | Yes. A form post with a stored credential |
-| `ally` | `--from-prices` only, which reprices a stale unit count rather than scraping |
 | `manual` | Yes. Nothing to log in to — a configured unit count at a published price |
 
 Weekdays after the close, one process per broker — `broker` is a positional
@@ -614,13 +626,10 @@ PATH=/usr/local/bin:/usr/bin:/bin
 50 18 * * 1-5  cd ~/StonkSmith && uv run stonksmithdb sheet
 ```
 
-> [!WARNING]
-> **There is no `ally` line; `monarch` reads Ally.** Ally honours no restored
-> session, so the only schedulable Ally run is `--from-prices`, which values the
-> account from *the units the last signed-in run recorded* and goes quietly
-> wrong at the first deposit. [`monarch`](docs/brokers.md#monarch) reads the same
-> account with current units through Monarch's official connector. Use one or
-> the other for an account, never both.
+> [!NOTE]
+> **Ally Invest is read by [`monarch`](docs/brokers.md#monarch).** The `ally`
+> scraper it replaced was removed in 2.0; see
+> [*Upgrading to 2.0*](#upgrading-to-20).
 
 The sheet goes last, and it reports: `stonksmithdb sheet` exits `0` when the tabs
 were rewritten and `1` when the sheet was unreachable, a tab refused, or a broker
@@ -630,12 +639,12 @@ that must not be quiet.
 That schedule is committed as
 [`scripts/stonksmith.cron`](scripts/stonksmith.cron), commented and ready to
 paste into `crontab -e`. Every line in it is a no-op or a nightly failure until
-its broker is set up — Ally in particular refuses and exits `1` until a
-`--manual-login` run has recorded some units — so read *Before the first night*
-before installing it.
+its broker is set up — Monarch in particular refuses and exits `1` until a
+`--sign-in` run has stored a token — so read *Before the first night* before
+installing it.
 
 [`docs/scheduling.md`](docs/scheduling.md) is the record: what each broker can
-do unattended, what `--from-prices` is and is not, what has to be true before
+do unattended, what has to be true before
 the first night, and which of these claims a live run has actually settled.
 This section summarises it rather than being maintained beside it.
 
@@ -646,9 +655,9 @@ This section summarises it rather than being maintained beside it.
 ## Roadmap
 
 - [x] Multi-broker support (Fidelity, Schwab and anything else via SnapTrade,
-      plus Ally Invest and Schwab 529 scrapers, and TSP from public data, for
-      what SnapTrade does not cover)
-- [x] Automatic data scraping (requests + Playwright)
+      Ally Invest via Monarch's official connector, a Schwab 529 scraper, and
+      TSP from public data, for what SnapTrade does not cover)
+- [x] Automatic data scraping, with no browser in the path
 - [x] Google Sheets sync
 - [x] CLI commands for automation
 - [x] Credentials stored in the OS keyring
@@ -658,10 +667,9 @@ This section summarises it rather than being maintained beside it.
       from what the databases already hold, plus by asset class from a mapping
       you keep in `~/.stonksmith/stonksmith.conf`. Sector and region are still
       absent: nothing states them and nothing here guesses
-- [x] Scheduling (cron), for the brokers that run unattended — four of five,
-      plus Ally in a reduced mode. The one that could never be scheduled was
-      `fidelity`, behind bot detection and 2FA; it was removed at 1.0 and those
-      accounts reach the workspace through SnapTrade instead
+- [x] Scheduling (cron), for every broker that ships. The two that could never
+      be scheduled were the browser scrapers: `fidelity`, removed at 1.0 for
+      SnapTrade, and `ally`, removed at 2.0 for Monarch
 - [x] A morning brief that turns up on its own — one self-contained page
       rendered from the databases alone, no login, browser or network, opened by
       a LaunchAgent at 06:30 on weekdays. It compares against the last brief you
@@ -715,8 +723,9 @@ Current safeguards:
 
 - **Everything StonkSmith writes is owner-only** — `0600` for files, `0700` for
   the directories under `~/.stonksmith`. That covers the databases, the config,
-  the run log, page captures, the saved browser session, the Playwright trace,
-  and an `export`, wherever you point it.
+  the run log, page captures, and an `export`, wherever you point it. A
+  `~/.stonksmith/playwright` left by the removed browser layer is kept `0700`
+  and named on every run until you delete it.
 
 > [!IMPORTANT]
 > Passing `-p` on the command line still exposes the secret to your shell
@@ -828,8 +837,6 @@ The three sources StonkSmith reads that it did not have to build:
 [python-url]: https://www.python.org
 [uv-shield]: https://img.shields.io/badge/uv-DE5FE9?style=plastic&logo=uv&logoColor=white
 [uv-url]: https://docs.astral.sh/uv/
-[playwright-shield]: https://img.shields.io/badge/Playwright-2EAD33?style=plastic&logo=playwright&logoColor=white
-[playwright-url]: https://playwright.dev
 [sqlalchemy-shield]: https://img.shields.io/badge/SQLAlchemy-D71F00?style=plastic&logo=sqlalchemy&logoColor=white
 [sqlalchemy-url]: https://www.sqlalchemy.org
 [sheets-shield]: https://img.shields.io/badge/Google_Sheets-34A853?style=plastic&logo=googlesheets&logoColor=white

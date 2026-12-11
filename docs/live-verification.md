@@ -9,12 +9,12 @@ This file records which broker claims have been observed against a live account 
 which have not, and gives the procedure for closing the gap. It is meant to be worked
 through, not read.
 
-**This file is the record.** Four places summarise it — the paragraph under
-[*Project structure*](../README.md#project-structure) in the README, the end of
-[*Ally Invest*](brokers.md#ally-invest), the opening of [`sheet.md`](sheet.md), and
+**This file is the record.** Three places summarise it — the paragraph under
+[*Project structure*](../README.md#project-structure) in the README, the opening of
+[`sheet.md`](sheet.md), and
 [*What a scheduled run has, and has not, been observed
 doing*](scheduling.md#what-a-scheduled-run-has-and-has-not-been-observed-doing) — and
-all four are derived from the table below rather than maintained alongside it. Change a
+all three are derived from the table below rather than maintained alongside it. Change a
 row here and change those there in the same pass; do not edit them on their own.
 
 **The fourth was missing from this list until 2026-08-20, and a claim went stale
@@ -46,8 +46,8 @@ the source has not. That is what the `Rests on` column is for, and a capture and
 run are not the same evidence. A row can also be settled the other way: **Run, and it
 cannot** is an observation, not a gap.
 
-*As of 2026-08-20: 35 of 39 claims have been settled by a live run — 33 confirmed,
-2 disproved. 0 of those were settled more than six months before that date, and 0
+*As of 2026-12-11: 27 of 31 claims have been settled by a live run — 26 confirmed,
+1 disproved. 0 of those were settled more than six months before that date, and 0
 carry no date at all. The remaining 4 rest on evidence no run here has produced: a
 broker with the transaction volume to put the question, a SnapTrade connection that
 has actually lapsed, an account whose holdings have actually gone stale, and a 529
@@ -135,6 +135,21 @@ code, not the database. Prose written in the present tense about how things work
 today has been changed; transcripts and the descriptions of specific dated runs
 have not.
 
+**Eight `ally` rows were withdrawn on 2026-12-11, when 2.0 removed the broker.**
+Unlike Fidelity's, seven of these were settled — confirmed by nine signed-in runs
+against a real account on 2026-08-07 and the runs after them — and the eighth was
+settled the other way: Ally honours no restored session, which is the finding that
+retired the broker. Ally Invest now reaches the workspace through
+[Monarch](brokers.md#monarch), and its rows are Monarch's to earn.
+
+Withdrawn rather than left standing because a `Yes` describes code that still
+runs. These rows described a scraper that no longer ships, and a settled row
+nobody can re-run is the stale summary this file exists to prevent, wearing a
+date. The record of how they were settled stays in git history and in the
+transcripts below, which name `ally` because that is what those runs printed.
+The ninth row, the published price feed, was never about Ally: the `manual`
+broker reads the same feed, so it stays, under its own name.
+
 `tests/test_live_verification_tally.py` derives the five numbers in the count above
 from the table below
 and fails if this sentence disagrees with them. It exists because this paragraph said
@@ -143,15 +158,7 @@ it lives under *Recording a result*, and an instruction is not a mechanism.
 
 | Claim | Rests on | Observed live | Settled on |
 | --- | --- | --- | --- |
-| Ally — sign-in hand-off to `live.invest.ally.com` | Nine runs against a real account, 2026-08-07; unit tests over the URL predicate | Yes | 2026-08-07 |
-| Ally — holdings, totals and sidebar parse | The same nine runs; `tests/ally_holdings.html` is one redacted DOM from that same account | Yes | 2026-08-07 |
-| Ally — masked sidebar number matches the full one | The same nine runs; `masked_matches("...0111", "1AB20111")` in unit tests | Yes | 2026-08-07 |
-| Ally — Ally Bank deposit accounts skipped, not filed as brokerage | The same nine runs | Yes | 2026-08-07 |
-| Ally — database write | The same nine runs, which wrote to a real `ally.db`; the unit tests behind this only ever write to a fake one. The `units_as_of` stamp on each holding postdates those runs and has not been written to a real one | Yes | 2026-08-07 |
-| Ally — one row per account across runs | Two signed-in runs on 2026-08-10, 21:57:58 and 22:03:26, written up below: `show accounts` held at one row while `show snapshots` went 26 → 27 → 28 | Yes | 2026-08-10 |
-| Ally — valuing from published prices without a login | Three price runs on 2026-08-10 against a real account with no sign-in, written up under step 6: the price date reached `as_of`, and the units' stamp held at `22:03:26` across snapshots 29, 30 and 31 while the newest snapshot's own time moved under it | Yes | 2026-08-10 |
-| Ally — the published price feed answers | A real request on 2026-08-09, written up below: 200 and 3,612 bytes of JSON for one symbol, read by `daily_closes()` into 23 dated closes | Yes | 2026-08-09 |
-| Ally — session survives to the next run | Nine runs, both browsers, both persistence models | **Run, and it cannot** — see below | 2026-08-07 |
+| Published prices — the chart feed answers | A real request on 2026-08-09, written up under [*The price feed, on its own*](#the-price-feed-on-its-own): 200 and 3,612 bytes of JSON for one symbol, read by `daily_closes()` into 23 dated closes | Yes | 2026-08-09 |
 | TSP — statement parser | Real statements, read as issued through `-o STATEMENT=`. The run itself was never dated; the date below is bounded by the commits either side of it — the reader landed in `4f1b2b1` on 2026-08-06 and the claim was recorded settled in `123af7e` on 2026-08-07, so the earlier bound is taken | Yes, against real files | 2026-08-06 |
 | TSP — share price parser | The published file as fetched on 2026-08-07 (#48); `tests/tsp_prices.csv` is a slice of it kept as a fixture | Yes, against real files | 2026-08-07 |
 | TSP — the mark, and the balance inversion | Checked against what the site itself reports: `0bc6668` carries a balance and date read off it, `--balance 8409.71 --balance-as-of 2026-08-05`. Bounded the same way as the row above — inversion landed 2026-08-06, recorded settled 2026-08-07 | Yes | 2026-08-06 |
@@ -183,442 +190,19 @@ it lives under *Recording a result*, and an instruction is not a mechanism.
 | Schwab 529 — the activity page parses into movements | The same run: one movement added, `Transactions` 10 → 11 | Yes | 2026-08-11 |
 | Schwab 529 — a hint naming one of several beneficiaries is attributed to the right one | Unit tests over `match_account()`'s three rules and its collision case. The live account has a single beneficiary, so the rule that picks between them has never been asked a real question | No | — |
 
-The Ally rows are the ones worth reading twice. Those nine runs were nine runs against
-*one account state*: one investment account, one holding, one deposit account. So the
-parse has met a live site, but only ever that shape of it. Every plural case — a
-second brokerage account, a second position, an account with no holdings — is still
-inference, and `tests/ally_holdings.html` is a redaction of that same single state
-rather than a second witness to it.
-
 ---
 
-## Ally
-
-Seven steps. The whole sequence needs one signed-in browser session and about ten
-minutes — except step 6, which deliberately needs no session at all, and most of which
-has to be run on a later day than step 1 to mean anything. Its refusal half needs not
-even that, and has been run. An eighth check sits after them, unnumbered because it is
-not part of the sequence and needs nothing whatsoever.
-
-The `[+]`, `[!]`, `[*]` and `[-]` prefixes below are what the logger prints for
-success, highlight, display and failure respectively. Quoted strings are copied from
-the source, so if one does not appear verbatim, either the step failed or the message
-has been edited since this was written.
-
-### 1. The sign-in completes and the hand-off is respected
-
-Install the browser runtime first — and again after any `uv sync` that moves
-Playwright, since each release pins a new browser revision and the previously
-installed one no longer satisfies it:
-
-```bash
-uv run playwright install firefox
-```
-
-Skipping it gives a `Could not start browser for Ally` failure naming a Firefox
-executable that is not there, followed by Playwright's own banner suggesting a bare
-`playwright install` — which needs the `uv run` prefix here or it installs against
-the wrong environment. That failure is the runtime being absent, not the broker; the
-run reports it and exits rather than raising.
-
-```bash
-uv run stonksmith ally -M ally --manual-login
-```
-
-A browser window opens at `secure.ally.com`. Before signing in, confirm the run has
-printed a `[!]` line ending in:
-
-```
-Taking over once live.invest.ally.com loads (waiting up to 5 minutes).
-```
-
-That sentence is appended to a longer instruction whose wording depends on whether
-the browser was launched or attached to over CDP, so match on the tail rather than
-on the whole line.
-
-Now sign in **and click through to your investment account**. StonkSmith must not
-touch the page until the host is `live.invest.ally.com` — not merely a bank URL that
-mentions it. Watch for it staying put while you are still on the bank dashboard;
-that waiting is the behaviour under test.
-
-Then one of:
-
-```
-[+] Signed in. Session saved; later runs reuse it until it expires.
-[!] Signed in, but the session could not be saved -- the next run will ask you to sign in again.
-```
-
-**If it times out** the run writes the page it was looking at:
-`~/.stonksmith/logs/ally-manual-login-timeout-<UTC stamp>.html` and a `.png` beside
-it. Open the HTML and look for `#allyNavLogOut`. Present means the URL predicate is
-right and the signed-in selector is wrong; absent means the hand-off never happened.
-A trace also lands at `~/.stonksmith/playwright/Ally_trace.zip`.
-
-### 2. The session does not persist
-
-**This was the step that decided whether the broker is usable daily, and it has an
-answer.** Settled 2026-08-07 across nine runs, both browsers, both persistence
-models: Ally cannot reuse a session. What follows is the evidence, not a procedure to
-repeat.
-
-What is saved is not the problem. `~/.stonksmith/playwright/Ally.json` holds a
-well-stocked jar -- `jwt`, `refreshToken`, `csrf-token` and `tksid` for
-`.invest.ally.com`, `Ally-CIAM-Token` for `.ally.com`, and a `users` key in
-localStorage for the investing origin. `save_session()` writes it, mode `0600`, every
-time.
-
-What happens on the next run is that Ally refuses it and the app signs itself out:
-
-```
-401 https://live.invest.ally.com/api/session/checkSession (49 bytes) {keys: redirectUrl}
-401 https://secure.ally.com/acs/.../auth/login (464 bytes) {codes: error_code=4001}
-```
-
-One or the other -- the refusal alternates between the investing host and the bank,
-with different bodies, and any claim about which one is "the" cause was wrong twice
-before this was understood. What does not vary: something answers 401, the app then
-calls `auth/anonymous_invoke`, and the shell renders with an empty `<sidebar>`. After
-a manual sign-in the same endpoints answer 200, which is what makes the comparison
-conclusive rather than suggestive.
-
-Three mechanisms were tried:
-
-- **Firefox with `storage_state`** (the default). Refused.
-- **Firefox with `storage_state(indexed_db=True)`.** Device-binding SDKs keep their
-  identity in IndexedDB and `storage_state()` omits it unless asked, so this was the
-  best remaining theory. Refused.
-- **`--browser chrome`, a persistent profile directory.** Refused, and differently:
-  the holdings URL does not reach the investing host at all, landing on
-  `www.ally.com`.
-
-The page captures cannot show any of this, which is why it took nine runs. Three of
-them are identical to within one byte -- 758551, 758550, 758550 -- including one taken
-from a session that made 25 successful data calls. A session Ally renders for and one
-it does not produce the same markup, so the difference only ever existed in the
-network log.
-
-**Those twenty-five calls are gone, and that is the reason the recorder changed.**
-The write-up kept the count because the count was all the log printed: reporting ran
-only from `capture_page()`, which fires after something has already failed, and the
-recorder was armed only on the non-attached path -- so `--browser cdp`, the browser
-this section recommends, recorded nothing at all. Every Ally run that opens a browser
-now writes `~/.stonksmith/logs/ally-data-calls-<stamp>.log` on the way out, whatever
-the outcome, and each line carries the endpoint's parameter *names* alongside its
-status and size. Values, bodies and headers are still never read. A future run of this
-procedure should therefore attach that file rather than a number.
-
-Ally is the only broker that arms the recorder, and since 1.0 the only one that
-opens a browser at all. Saving is generic and needs no per-broker wiring; arming is
-one call, worth adding to a future browser-backed broker only if it acquires a
-question of its own.
-
-**The outcome: the Ally scrape cannot run unattended.** `--manual-login` on every
-scrape is the correct description, and both the README's
-[*Brokers*](../README.md#brokers) table and
-[`brokers.md`](brokers.md#ally-invest) say so. This is not a defect to fix
-in StonkSmith; nothing StonkSmith stores reconstitutes a session Ally will honour.
-
-What does run unattended is `--from-prices`, which values the account from published
-closes and the units the last signed-in run recorded — no browser, no sign-in. That is
-a different claim from any of the ones settled here, so it has rows of its own in the
-table above — opened at `No`, and settled by step 6 rather than by any of the nine.
-
-What *is* proven, every one of those nine runs: the sign-in flow, the holdings parse,
-the account rail, the bank/brokerage split and the database write. The scrape works.
-It is only the unattended part that does not.
-
-**A schedule is built on that distinction, and it adds no row here.**
-`docs/scheduling.md` records which of the five brokers a cron entry can run with nobody
-watching — a different question from whether a parser still matches a live site, and one
-this file does not answer. It makes no new claim about a live run either. Everything it
-leans on is already in the table above: the `--from-prices` path and the price feed
-behind it, TSP's rows, and — since 2026-08-11 — SnapTrade's and Schwab 529's, which
-used to be an absence a schedule was leaning on and are now rows with runs behind
-them. This paragraph names those rows and no longer repeats their verdicts,
-because restating a status in a second place is maintaining it twice and disagreeing at
-the first change — which is what happened to the copies that used to stand right here.
-That file cites the rows; this table stays the count. Step 6 below is what settled the
-one a schedule leans on hardest.
-
-**What the recorder is being read for is written down elsewhere.** Ally's open questions
-are about endpoints nobody has seen -- whether an activity feed exists, whether it is
-per-account, whether it takes a date window -- and the decision those answers feed is
-recorded in `docs/ally-transactions.md`, along with the two other conditions that would
-reopen it. A run that turns up an activity route belongs in *that* file. This one records
-which claims *StonkSmith* makes have been settled by a live run; what Ally's site offers is
-a fact about Ally, and filing it here as a claim would mean counting a question in the tally
-above.
-
-
-### 3. The masked number reconciles against a real account
-
-Any successful run exercises this. The sidebar says `...1234`; the page heading says
-something like `3LD21234`. Confirm the run reports one row per account and did not
-invent an extra:
-
-```
-[+] Found N investment account(s)
-```
-
-Then check what was stored:
-
-```bash
-uv run stonksmithdb
-broker ally
-show accounts
-```
-
-The `Account` column should read `<nickname> (...1234)` — the *masked* form — and the
-full number should be alongside it. Both routes into a row, sidebar and heading, are
-supposed to agree on that one identity; if a single account shows up twice, once with
-a balance and once with positions, they did not.
-
-This logic has met a real account, but exactly one. Ally account numbers are
-alphanumeric, which is why the comparison upper-cases both sides. A number with a
-lowercase letter or an unexpected separator is exactly the case that neither that
-account nor the fixture can rule out.
-
-### 4. More than one investment account
-
-Needs two or more brokerage accounts, so skip if you only have one — and say so
-rather than ticking it.
-
-With the second account **not** selected in the browser, run and confirm three
-things at once:
-
-- every investment account has a balance
-- only the selected one has holdings
-- the run says so, once per unselected account:
-
-```
-[!] <label>: recording the balance the sidebar shows. Its positions are not on this page -- select the account in the browser and re-run to store them.
-```
-
-Then check in `stonksmithdb` that the unselected account's `Total G/L` and
-`Today's G/L` are empty rather than carrying the selected account's figures. Those
-are headline numbers for the account on screen; copied across, they read as fact.
-
-Now select the other account in the browser, re-run, and confirm its positions land
-without the first account losing its own.
-
-### 5. Ally Bank deposit accounts are skipped, not filed as brokerage
-
-Any run where a deposit account is in the sidebar:
-
-```
-[*] Skipping <label>: it is an Ally Bank <kind> account, not an Ally Invest one.
-```
-
-Then confirm `show accounts` has no row for it. The kind is read from the `<li>`
-class with `-account` stripped, so a class Ally has since renamed would show up here
-as a *missing* skip line and a bank balance filed under a brokerage — which is why
-the skip announces itself rather than happening quietly.
-
-### 6. The account values from published prices, with no browser at all
-
-Four things to establish, and they do not cost the same. **Two of them cost nothing** —
-that the run refuses a database with no units on record, and that it opens no browser
-doing it — and both have been run; they are written up first for that reason. The two
-that remain are about what happens when there *are* units, so they need step 1 to have
-run first. **All four have now been run**, on 2026-08-10 — though the fourth took three
-price runs rather than one, for a reason worth reading before repeating this: the first
-of them could not ask the question, and was what made asking it possible.
-
-#### The half that needs nothing, run 2026-08-10
-
-Against a database with no Ally holdings on record, the run must refuse rather than
-value nothing:
-
-```
-[-] No holdings on record to value. Run with --manual-login once so a signed-in run can record the units.
-```
-
-A number here instead of a refusal would be the finding — it would mean the run had
-invented units rather than read them. That is the failure that matters more than the
-success, and until now it had only ever been met by a `MagicMock`.
-
-Run against a throwaway home, so a fresh `ally.db` is the whole of the database state.
-`$HOME` is the only input to the path StonkSmith derives — no flag or variable
-overrides it — so redirecting it relocates the entire tree:
-
-```bash
-SCRATCH=$(mktemp -d)
-HOME=$SCRATCH USERPROFILE=$SCRATCH \
-  PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring \
-  uv run stonksmith ally -M ally --from-prices
-```
-
-```text
-Broker:  Ally    [!] Kicking off broker flow
-Broker:  Ally    [+] Valuing from published prices; no sign-in needed.
-Module:  Ally    [!] Starting Ally sync for: published prices
-Module:  Ally    [-] No holdings on record to value. Run with --manual-login once so a signed-in run can record the units.
-
-exit=1
-```
-
-Both quoted lines appeared verbatim, and the run left `accounts`, `account_snapshots`
-and `holdings` all at zero rows — a refusal that had already written a row would be a
-worse fault than the invented number this is checking for. Repeating the command
-against the same home changed none of that.
-
-**No browser opened, and the filesystem is what says so.** First-run setup creates
-`~/.stonksmith/playwright/` whatever the run does, so the directory existing proves
-nothing; what it *contains* does. After the price run it was empty. The control is the
-same command with the flag removed:
-
-```text
-Broker:  Ally    [-] Could not start browser for Ally: BrowserType.launch: Executable
-                     doesn't exist at /opt/pw-browsers/firefox-1482/firefox/firefox
-```
-
-— and that run left `Ally.json` behind in the same directory. So the two branches are
-distinguishable on disk and not merely in the log: the scrape branch reached
-`BrowserType.launch` and got as far as writing session state, and the price branch
-returned before either. A price run that opened a window would have to explain the file.
-
-`tests/test_ally_from_prices_cli.py` now runs exactly this and reads the same four
-things back, so the strings quoted above stay true to the source rather than to the day
-they were copied.
-
-#### The half that needed step 1, run 2026-08-10
-
-Step 1 ran twice that evening — the two runs written up under *Every broker* below —
-leaving the account's units on record at `2026-08-10 22:03:26`. The price run followed
-a minute later:
-
-```bash
-uv run stonksmith ally -M ally --from-prices
-```
-
-```text
-Broker:  Ally    [+] Valuing from published prices; no sign-in needed.
-Module:  Ally    [!] Starting Ally sync for: published prices
-Module:  Ally    [+] Individual (...1234): 125.000 SWPPX x $20.00 (2026-08-07) = $2,500.00
-Module:  Ally         [*] Individual (...1234): priced at 2026-08-07; units as recorded 2026-08-10 22:03:26. Re-run with --manual-login after a deposit.
-Module:  Ally    [+] Ally valued from published prices.
-```
-
-`show snapshots` gained one row, and it is the **only row in the table with an `as_of`
-at all** — the twenty-eight scraped snapshots preceding it leave that column empty:
-
-```text
-| 29 | Individual (...1234) | 2026-08-07 | 2026-08-10 22:04:27 | $2,500.00 | USD |
-| 28 | Individual (...1234) |            | 2026-08-10 22:03:26 | $2,500.00 | USD |
-| 27 | Individual (...1234) |            | 2026-08-10 21:57:58 | $2,500.00 | USD |
-```
-
-That is the check: the value is dated by the source it came from, 2026-08-07, and not
-by the run that wrote it, 2026-08-10 22:04:27. An `as_of` echoing the run date would
-have meant the price date never reached the column.
-
-`show holdings 29` carries step 1's unit count and step 1's stamp:
-
-```text
-| Individual (...1234) | SWPPX | Schwab S&P 500 Index | 125.000 | $20.00 | $2,500.00 | ... | 2026-08-10 22:03:26 |
-```
-
-The 125.000 is step 1's count by construction rather than by comparison — the price
-path reads units from the database and has no way to fetch them — so what this row
-shows is that repricing carried them through without disturbing them. `Units As Of`
-reads `22:03:26`, the sign-in's stamp, not the price run's `22:04:27`. Three dates, all
-different and each meaning what it says: the price is Friday's, the units were read at
-22:03:26, the row was written at 22:04:27.
-
-**The value is corroborated, which was not something this step asked for.** 125.000 ×
-$20.00 = $2,500.00, and the two signed-in runs minutes earlier had independently
-recorded $2,500.00 from Ally's own page. The published-price arithmetic and the
-broker's own number agree to the cent, on the same units, by two paths that share no
-code. Worth recording because a valuing path can be perfectly self-consistent and still
-be wrong about the world.
-
-#### The stamp holds still: three price runs, 2026-08-10
-
-A date that advances to the previous price run is the failure this exists to catch:
-these runs write snapshots, so an age inferred from the newest snapshot reports the
-units a day old however old they are — drifting younger while the units drift older,
-and reading as fact the whole way.
-
-**The first price run could not ask this, which is why it took three.**
-`value_from_prices` takes the stamp from the holdings it read, falling back to the
-account's last-seen time only when no row carries one. At 22:04:27 those two agreed:
-the newest snapshot was 28, scraped `22:03:26`, and the holdings' stamp was also
-`22:03:26`. A run reading the stamp and a run inferring it from the newest snapshot
-would have printed the identical line. That check did not fail — it was not yet
-askable.
-
-Writing snapshot 29 is what made it askable, by putting a timestamp on the newest
-snapshot that the units never had. Two more price runs followed, **30 and 31** — 29 is
-shown with them because it is what they each read, not because it is one of the two:
-
-```text
-| 31 | Individual (...1234) | 2026-08-07 | 2026-08-10 22:29:44 | $2,500.00 | USD |
-| 30 | Individual (...1234) | 2026-08-07 | 2026-08-10 22:27:17 | $2,500.00 | USD |
-| 29 | Individual (...1234) | 2026-08-07 | 2026-08-10 22:04:27 | $2,500.00 | USD |
-```
-
-Each of the two ran with a newest snapshot whose `scraped_at` was **not** `22:03:26` —
-29's `22:04:27` for the first, 30's `22:27:17` for the second — and each printed:
-
-```text
-[*] Individual (...1234): priced at 2026-08-07; units as recorded 2026-08-10 22:03:26.
-```
-
-`22:03:26`, not the newest snapshot's time. That is the discriminator firing: a run
-inferring the age from the snapshot it could see had a different number available to
-print and did not print it.
-
-And the stamp survived being written, which is the half that would start the drift.
-`show holdings 30`:
-
-```text
-| Individual (...1234) | SWPPX | Schwab S&P 500 Index | 125.000 | $20.00 | $2,500.00 | ... | 2026-08-10 22:03:26 |
-```
-
-So the stamp passed through three consecutive price snapshots — 29, 30, 31 — without
-moving, each hop being a fresh chance to restamp it with the run's own clock. Reading
-it correctly once and then storing it wrong would have looked identical at the console
-and drifted anyway; it is the stored value that had to be checked, and it holds.
-
-**Same day, and that limits one thing.** All three ran on 2026-08-10 against a price
-still dated 2026-08-07, so the price date never advanced during the test. That does not
-weaken what was shown — the divergence the check turns on was between the stamp and the
-snapshot, not between two price dates — but a later-day run remains the only way to
-watch `as_of` move forward while `Units As Of` stays put. Worth doing, no longer
-load-bearing.
-
-`show accounts` was not captured alongside these runs. It would have closed off the
-fallback path by observation as well as by reading, and is the one thing a repeat should
-add.
-
-Worth knowing before ticking this: the sheet is **not** synced by a price run, so an
-unchanged `Holdings` tab is expected rather than a failure. Run `sheet` in
-`stonksmithdb` to refresh it — see *The sheet* below.
-
-**What this settles.** All four, and the row *Ally — valuing from published prices
-without a login* moves to `Yes`. The path refuses units it has no record of; it reaches
-that refusal without starting a browser; given units it values them, dating the value
-by the price rather than by the run; and the units' own stamp holds still across three
-consecutive price runs rather than drifting toward the newest snapshot.
-
-The row was held at `No` through the first of those runs, on the ground that a check
-which cannot be asked has not been answered. That was the right call and it cost one
-evening's patience: the run that made the check askable was the same run that would
-have been mistaken for settling it.
-
-What is **not** settled is anything plural. One account, one holding, one price date.
-The four checks are about a path, and they are met; an account with a second position
-would be asking a different question, and no run here has asked it.
-
-### 7. Re-running does not duplicate accounts
-
-Covered by the shared step below.
+## Published prices
+
+The `ally` broker's seven-step procedure lived here until 2.0 removed the broker;
+see the paragraph on withdrawn rows above. One check from it outlived the broker,
+because the feed it asks about is the one the `manual` broker values from.
 
 ### The price feed, on its own
 
-Not one of the seven. This one needs no session, no account and no credential — it asks
-only whether the thing step 6 divides by is still there — so it is the one check on this
-page anybody can run, and it was run on 2026-08-09:
+This needs no session, no account and no credential — it asks only whether the
+published close a unit count is multiplied by is still there — so it is the one check on
+this page anybody can run, and it was run on 2026-08-09:
 
 ```bash
 curl -sS -A "Mozilla/5.0 (compatible; stonksmith/0.1.0; +https://github.com/Gerrrt/StonkSmith)" \
@@ -626,9 +210,10 @@ curl -sS -A "Mozilla/5.0 (compatible; stonksmith/0.1.0; +https://github.com/Gerr
   "https://query1.finance.yahoo.com/v8/finance/chart/SPY?interval=1d&range=1mo"
 ```
 
-That URL and that User-Agent are `QUOTE_URL` and `QUOTE_USER_AGENT` in
-`src/stonksmith/modules/ally_module.py`, copied rather than approximated — the feed's answer is
-allowed to depend on who asks.
+That User-Agent is `QUOTE_USER_AGENT` in `src/stonksmith/brokers/manual/broker.py`,
+copied rather than approximated — the feed's answer is allowed to depend on who asks.
+The run was made against the `ally` module's copy of the same URL, which asked for a
+month of history where `manual` asks for a year; the endpoint is the same.
 
 ```text
 200 3612 application/json;charset=utf-8
@@ -647,17 +232,10 @@ dated closes, 2026-07-08 to 2026-08-07, and two specific things held:
   Sunday, so this is the weekend fallback working against live data — Friday's close,
   returned *dated as Friday* rather than presented as Sunday's.
 
-**What this settles, and what it does not.** It settles the row *Ally — the published
-price feed answers*, whose gap was that no real request had ever been recorded. It did
-not settle *Ally — valuing from published prices without a login*, which is step 6 and
-needs a real `ally.db` behind it. One symbol was asked for here, and an ETF rather than
-anything an account holds; a feed that answered for `SPY` and not for some particular
-fund would still have failed step 6, which is why the two are separate rows rather than
-one.
-
-That particular worry has since been answered from the other side: step 6's runs on
-2026-08-10 priced `SWPPX`, a mutual fund actually held, and the feed returned a dated
-close for it. That row is now `Yes` — see step 6.
+**What this settles.** The row *Published prices — the chart feed answers*, whose gap
+was that no real request had ever been recorded. One symbol was asked for here, and an
+ETF; a run on 2026-08-10 then priced `SWPPX`, a mutual fund actually held, and the feed
+returned a dated close for it too.
 
 ---
 
@@ -1696,7 +1274,7 @@ The eight checks, and which of them `verify tabs` settles:
    running and the chart is drawing scrape timing rather than money. This needs a
    workspace whose brokers genuinely did not all run on the same day, which is the
    ordinary state of a real one and not of a freshly built one: run `sheet` against a
-   workspace where Ally last went a week ago and TSP ran this morning.
+   workspace where one broker last went a week ago and TSP ran this morning.
 
    **Run, and it holds: 2026-08-15**, against a workspace of that shape, walked
    below. Nine dates, and the count went `1, 7, 7, 9, 9, 11, 11, 11, 12` — it grew four
@@ -2284,7 +1862,8 @@ The second-apart instruction is not incidental — see below.
 
 ### Run against Ally, 2026-08-10
 
-Two signed-in runs, 21:57:58 and 22:03:26 — five and a half minutes apart, which is
+Kept as the record of a row withdrawn at 2.0, when the broker was removed. Two
+signed-in runs, 21:57:58 and 22:03:26 — five and a half minutes apart, which is
 clear of the same-second trap by a margin that leaves nothing to argue about.
 
 `show accounts` after both: one row, the same row.

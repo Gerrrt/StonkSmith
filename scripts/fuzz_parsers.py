@@ -2,7 +2,7 @@
 
 The harness behind docs/pentest-report.md. Every parser here reads content
 from outside the machine -- a price feed, a TSP statement or price file, the
-DFAS pay table, a scraped Ally page -- and each one makes a promise about how it
+DFAS pay table -- and each one makes a promise about how it
 fails: return None, return an empty result, or raise one named exception. This
 breaks that content in random ways and reports every input that broke the
 promise instead, plus every result carrying NaN or infinity, which is the
@@ -31,9 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from bs4 import BeautifulSoup
-
-from stonksmith.helpers import ally, dfas, normalize, quotes, tsp
+from stonksmith.helpers import dfas, normalize, quotes, tsp
 
 TESTS = Path(__file__).resolve().parent.parent / "tests"
 
@@ -66,7 +64,6 @@ class Fuzzer:
                 "tsp_statement_multifund.txt",
                 "tsp_statement_transfer.txt",
                 "dfas_basic_pay_wo.html",
-                "ally_holdings.html",
             )
         }
 
@@ -119,15 +116,6 @@ class Fuzzer:
              "tsp_statement_transfer.txt"]
         )  # fmt: skip
         return self.mutate(text=self.seeds[name])
-
-    def soup(self, name: str) -> BeautifulSoup:
-        """
-        :param name: The HTML seed
-        :return: It, broken and parsed
-        :rtype: BeautifulSoup
-        """
-
-        return BeautifulSoup(self.mutate(text=self.seeds[name]), "html.parser")
 
     def chart(self) -> str:
         """
@@ -215,21 +203,6 @@ class Fuzzer:
                 (),
                 20,
             ),
-            "ally.holdings": (
-                lambda: ally.holdings(f.soup("ally_holdings.html")),
-                (),
-                20,
-            ),
-            "ally.account_balances": (
-                lambda: ally.account_balances(f.soup("ally_holdings.html")),
-                (),
-                20,
-            ),
-            "ally.sidebar_accounts": (
-                lambda: ally.sidebar_accounts(f.soup("ally_holdings.html")),
-                (),
-                20,
-            ),
         }
 
 
@@ -249,7 +222,7 @@ def non_finite(value: Any) -> bool:
     if isinstance(value, list | tuple):
         return any(non_finite(v) for v in value)
 
-    # ally.holdings() returns Holding records, whose amounts are fields.
+    # A parser that returns records carries its amounts as fields.
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return any(
             non_finite(getattr(value, field.name))

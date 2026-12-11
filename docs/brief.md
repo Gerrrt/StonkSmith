@@ -44,7 +44,7 @@ is the one design constraint the feature has, and everything else follows from i
 `BrokerDatabase.get_daily_change()` exists and looks like the right tool. It is not: it
 computes a `LAG` over one broker's snapshots, and summing five of those re-creates exactly
 the bug `net_worth_history()` was written to prevent. Brokers do not scrape on the same
-day — TSP runs unattended every weekday, Ally needs a manual sign-in and routinely goes a
+day — TSP runs unattended every weekday, Schwab 529 runs when somebody runs it and can go a
 week — so a date on which only TSP ran carries TSP's movement and four brokers' worth of
 silence. The silence reads as a fall. The portfolio appears to lose an entire account
 overnight, recover the next day, and nothing anywhere reports an error.
@@ -314,9 +314,9 @@ result is reproducible and the fifth field can carry what was paid, which makes 
 report a real gain rather than the dash every cost-less holding shows.
 
 Five fields: `Name | SYMBOL | units | units_as_of | cost_basis`, the last optional. The
-symbol is whatever the chart feed knows the fund by — the same feed Ally's `--from-prices`
-reprices against, deliberately, since two brokers pricing the same fund from two sources
-would disagree about it on the same day.
+symbol is whatever the chart feed knows the fund by — the same feed `helpers.quotes`
+reads for every published price, deliberately, since two brokers pricing the same fund
+from two sources would disagree about it on the same day.
 
 Three things it will not do:
 
@@ -369,7 +369,7 @@ at half past six in the morning.
 [ACCOUNTS]
 aliases =
     tsp / TSP L 2060 = Alex 401(k)
-    ally / Individual (...1234) = Joint Brokerage (Ally)
+    Ally / Example Brokerage = Joint Brokerage (Ally)
 ```
 
 The left-hand side is the `Source / Account` label the run prints — the same spelling

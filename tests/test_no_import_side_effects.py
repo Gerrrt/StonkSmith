@@ -110,7 +110,7 @@ class ImportSideEffectTests(unittest.TestCase):
 
             root = Path(home) / ".stonksmith"
             self.assertTrue(root.is_dir())
-            for expected in ("logs", "modules", "brokers", "workspaces", "playwright"):
+            for expected in ("logs", "modules", "brokers", "workspaces"):
                 self.assertTrue((root / expected).is_dir(), f"missing {expected}")
             self.assertTrue((root / "stonksmith.conf").is_file())
 
