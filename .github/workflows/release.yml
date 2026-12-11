@@ -153,13 +153,15 @@ jobs:
       # because they are not in what anyone installs. The format is marked
       # experimental in uv; the preview flag says that is known rather than
       # hiding it. The SBOM is an aid to an installer, not a gate.
+      #
+      # One fixed name, because the attest step takes a path and not a glob:
+      # `release/*.cdx.json` reached it as a literal file name, the SBOM was "not
+      # found", and 1.1.0's first run stopped there with nothing published.
       - name: SBOM
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           uv export --frozen --no-dev --format cyclonedx1.5 \
             --preview-features sbom-export \
-            -o "release/stonksmith-${VERSION}.cdx.json"
+            -o release/stonksmith.cdx.json
 
       # Not a formality: this is what catches a packaging change that produces a
       # wheel PyPI will reject, at the point where the fix is still a commit
@@ -225,7 +227,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*
-          sbom-path: release/*.cdx.json
+          sbom-path: release/stonksmith.cdx.json
 
   publish:
     needs: [build, attest]
@@ -242,6 +244,11 @@ jobs:
       id-token: write
       # Creating the release and attaching the artifacts to it.
       contents: write
+      # Reading back the attestations the attest job made, for the verify step.
+      # A job that lists its permissions gets none it does not list, so this is
+      # stated rather than left to whether the attestations API happens to
+      # answer an unscoped token for a public repository.
+      attestations: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -276,7 +283,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* release/*.cdx.json \
+          gh release create "${GITHUB_REF_NAME}" dist/* release/stonksmith.cdx.json \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --notes-file release/notes.md
