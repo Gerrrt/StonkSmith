@@ -14,8 +14,9 @@ publishes for exactly this -- a signed-in tool reading the user's own accounts
 -- and it signs in through OAuth, so StonkSmith never sees the Monarch password.
 
 **Read-only by construction.** The only tools called are three readers:
-GetConnectionHealth, GetAccounts and GetInvestments. Monarch's consent screen
-offers read-only as its default; choose it.
+GetConnectionHealth, GetAccounts and GetInvestments, and the sign-in asks for
+``mcp:read`` alone (SCOPES below). Monarch's consent screen offers read-only as
+its default; choose it.
 
 BrokerLoader imports this file by path and reads the module-level ``Broker``
 alias at the bottom, so imports here must be absolute.
@@ -40,6 +41,11 @@ OAUTH_ACCOUNT = "oauth"
 
 #: What Monarch's consent screen calls this client.
 CLIENT_NAME = "StonkSmith"
+
+#: The only scope the sign-in asks for. Monarch also advertises mcp:write, and
+#: asking for everything it advertises is how a read-only client came to hold a
+#: token that could write (TM-17 in docs/threat-model.md).
+SCOPES: tuple[str, ...] = ("mcp:read",)
 
 #: Every Monarch tool takes an intent, which Monarch records for its data
 #: providers. Generic, and the same on every call.
@@ -119,6 +125,7 @@ class MonarchBroker(ApiConnection):
                     resource=MCP_URL,
                     store=store,
                     client_name=CLIENT_NAME,
+                    scopes=SCOPES,
                     port=port,
                     open_browser=webbrowser.open,
                 )
@@ -127,7 +134,12 @@ class MonarchBroker(ApiConnection):
                 self.logger.fail(msg=f"Monarch sign-in failed: {e}")
                 return False
 
-            self.logger.success(msg="Signed in to Monarch; stored in the keyring.")
+            self.logger.success(
+                msg=(
+                    f"Signed in to Monarch with {' '.join(SCOPES)} only; stored "
+                    "in the keyring."
+                ),
+            )
 
         else:
             try:

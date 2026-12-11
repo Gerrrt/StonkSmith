@@ -149,10 +149,12 @@ uses OAuth with PKCE and a loopback redirect on `127.0.0.1`, refuses any
 non-HTTPS endpoint, and checks that the metadata names this resource and this
 issuer. The tokens are kept in the OS keyring as `monarch:oauth`, and a
 scheduled run only refreshes them: a refused refresh asks for a person rather
-than opening a browser. StonkSmith calls only read-only tools, but the sign-in
-currently asks for every scope Monarch advertises, write included, so **choose
-read-only on Monarch's consent screen**. Narrowing the request is TM-17 in
-[`docs/threat-model.md`](docs/threat-model.md#risk-register).
+than opening a browser. StonkSmith calls only read-only tools, and the sign-in
+asks Monarch for `mcp:read` alone, though Monarch also offers `mcp:write`. A
+token response that names any scope beyond what was asked for is refused and
+nothing is stored. A token consented before 2.0 may hold write; one
+`--sign-in` replaces it. That was TM-17 in
+[`docs/threat-model.md`](docs/threat-model.md#monarch-connector-oauth-and-mcp).
 
 **Secrets shown on screen are masked.** `process_secret()` returns eight
 asterisks unless *both* audit mode is on and a positive reveal count is set, and

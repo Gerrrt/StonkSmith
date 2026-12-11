@@ -33,6 +33,10 @@ is why it lives in ``etc`` rather than inside the broker.
 * A callback whose ``state`` does not match, compared in constant time, and any
   callback on a path other than the registered one.
 * The loopback listener binds 127.0.0.1 only, accepts one request, and stops.
+* A grant wider than the caller asked for. ``sign_in()`` asks for the scopes
+  its caller names and nothing else -- never the whole of ``scopes_supported``,
+  which on Monarch includes ``mcp:write`` -- and refuses to store a token whose
+  response says it was granted a scope that was not asked for.
 
 Tokens never reach a log line, an exception message or argv. They are stored
 through the ``TokenStore`` the caller supplies, which in StonkSmith is the OS
@@ -474,23 +478,46 @@ def sign_in(
     resource: str,
     store: TokenStore,
     client_name: str,
+    scopes: tuple[str, ...],
     port: int,
     open_browser: Callable[[str], Any],
     timeout: float = SIGN_IN_TIMEOUT,
 ) -> OAuthState:
     """
     Sign in in a browser, once, and store what later runs need.
+
+    Only ``scopes`` is asked for. The server's ``scopes_supported`` is read to
+    check each one is on offer, never to widen the request: a token holds
+    whatever it was consented to for as long as it can be refreshed, so asking
+    for everything advertised would leave a write grant in the keyring of a
+    client that only reads.
     :param http: The HTTP client
     :param resource: The MCP endpoint
     :param store: Where the result is kept
     :param client_name: What the consent screen calls this client
+    :param scopes: The scopes to ask for, and the most the token may carry
     :param port: The loopback port the redirect comes back to
     :param open_browser: Opens a URL for the person; ``webbrowser.open`` in use
     :param timeout: Seconds to wait for the person
     :return: The stored state
     """
 
+    if not scopes:
+        # An authorization request with no scope gets the server's default,
+        # which is not this client's to assume is narrow.
+        raise McpError("Sign-in needs the scopes to ask for; none were given.")
+
     server_info: AuthServer = discover(http=http, resource=resource)
+
+    if server_info.scopes:
+        missing: list[str] = [s for s in scopes if s not in server_info.scopes]
+
+        if missing:
+            raise McpError(
+                f"The server does not offer {' '.join(missing)}; refusing to "
+                "ask for anything wider instead."
+            )
+
     redirect_uri: str = f"http://127.0.0.1:{port}/callback"
 
     registered: dict[str, Any] = _json(
@@ -523,8 +550,7 @@ def sign_in(
         "resource": resource,
     }
 
-    if server_info.scopes:
-        query["scope"] = " ".join(server_info.scopes)
+    query["scope"] = " ".join(scopes)
 
     url: str = (
         f"{server_info.authorization_endpoint}?{urllib.parse.urlencode(query=query)}"
@@ -552,6 +578,21 @@ def sign_in(
         ),
         "Exchanging the sign-in code",
     )
+
+    # RFC 6749 section 5.1: a token response names its scope when it differs
+    # from the request. One naming more than was asked for is a write grant
+    # arriving anyway, so it is refused before anything reaches the store.
+    granted: Any = tokens.get("scope")
+    wider: list[str] = sorted(
+        set(granted.split() if isinstance(granted, str) else ()) - set(scopes)
+    )
+
+    if wider:
+        raise McpError(
+            f"The server granted {' '.join(wider)}, which was not asked for; "
+            "refusing to store the token."
+        )
+
     result: OAuthState = _state_from_tokens(
         tokens,
         None,

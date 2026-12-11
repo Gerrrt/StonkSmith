@@ -410,7 +410,9 @@ Then sign in once, by hand, on the machine that runs the schedule:
 uv run stonksmith monarch -M monarch --sign-in
 ```
 
-A browser opens on Monarch's consent screen. **Choose read-only.** It returns to
+A browser opens on Monarch's consent screen. StonkSmith asks for `mcp:read` and
+nothing else, and refuses to store a token that comes back with more; choose
+read-only on the screen anyway. It returns to
 `http://127.0.0.1:8765/callback` (`--port` changes it), and the run carries on
 into an ordinary sync. From then on:
 
