@@ -54,7 +54,7 @@
 
     One caveat this file cannot repeat often enough, and the runner spells out
     at length: only SnapTrade carries new information at the open. TSP, the 529
-    and Ally all rest on a published close that does not exist yet at 06:35, so
+    and the manual accounts all rest on a published close that does not exist yet at 06:35, so
     their 06:35 marks repeat yesterday's numbers under a new timestamp. They
     report their own as_of honestly, and reading a morning price into them is
     the mistake to avoid.

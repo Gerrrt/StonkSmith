@@ -38,9 +38,8 @@ from stonksmith.loaders.brokerloader import BrokerLoader
 #: lists to what is on disk. Removing the fidelity broker is what surfaced it --
 #: deleting `modules/fidelity_module.py` broke no test, because an allowlist
 #: cannot notice something leaving it.
-SHIPPED_BROKERS = ("ally", "manual", "monarch", "schwab529plan", "snaptrade", "tsp")
+SHIPPED_BROKERS = ("manual", "monarch", "schwab529plan", "snaptrade", "tsp")
 SHIPPED_MODULES = (
-    "ally_module.py",
     "manual_module.py",
     "monarch_module.py",
     "schwab529plan_module.py",

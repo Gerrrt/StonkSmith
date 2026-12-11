@@ -28,7 +28,7 @@ from stonksmith.etc.broker_nav import BrokerNavigator
 from stonksmith.loaders.brokerloader import BrokerLoader
 
 EXPECTED_KEYS = {"path", "dbpath", "nvpath", "argspath"}
-SHIPPED = ("ally", "manual", "monarch", "schwab529plan", "snaptrade", "tsp")
+SHIPPED = ("manual", "monarch", "schwab529plan", "snaptrade", "tsp")
 
 
 def _fresh_loader(user_root: Path | None = None) -> BrokerLoader:
@@ -232,7 +232,6 @@ class ShippedBrokerDiscoveryTests(unittest.TestCase):
     def test_the_package_export_matches_the_path_loaded_class(self) -> None:
         # Not assertIs: load_broker never registers in sys.modules, so the
         # path-loaded class is a distinct object from the imported one.
-        from stonksmith.brokers.ally import Ally
         from stonksmith.brokers.manual import Manual
         from stonksmith.brokers.schwab529plan import Schwab529plan
         from stonksmith.brokers.snaptrade import SnapTradeBroker
@@ -241,7 +240,6 @@ class ShippedBrokerDiscoveryTests(unittest.TestCase):
         brokers = _fresh_loader().get_brokers()
 
         for name, exported in (
-            ("ally", Ally),
             ("manual", Manual),
             ("schwab529plan", Schwab529plan),
             ("snaptrade", SnapTradeBroker),
@@ -254,10 +252,10 @@ class ShippedBrokerDiscoveryTests(unittest.TestCase):
                 self.assertEqual(module.Broker.__qualname__, exported.__qualname__)
 
     def test_an_unknown_package_attribute_still_raises(self) -> None:
-        import stonksmith.brokers.ally
+        import stonksmith.brokers.tsp
 
         with self.assertRaises(AttributeError):
-            _ = stonksmith.brokers.ally.NoSuchThing
+            _ = stonksmith.brokers.tsp.NoSuchThing
 
 
 class DiscoveryRulesTests(unittest.TestCase):
@@ -304,17 +302,17 @@ class DiscoveryRulesTests(unittest.TestCase):
     def test_src_wins_over_a_user_broker_of_the_same_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "brokers"
-            (root / "ally").mkdir(parents=True)
-            (root / "ally" / "broker.py").write_text("Broker = object\n")
+            (root / "tsp").mkdir(parents=True)
+            (root / "tsp" / "broker.py").write_text("Broker = object\n")
 
-            path = _fresh_loader(Path(tmp)).get_brokers()["ally"]["path"]
+            path = _fresh_loader(Path(tmp)).get_brokers()["tsp"]["path"]
 
             self.assertTrue(Path(path).is_relative_to(PACKAGE))
 
     def test_a_missing_search_root_is_not_fatal(self) -> None:
         brokers = _fresh_loader(REPO / "definitely-absent").get_brokers()
 
-        self.assertIn("ally", brokers)
+        self.assertIn("tsp", brokers)
 
     def test_the_second_call_is_cached(self) -> None:
         loader = _fresh_loader()
@@ -329,8 +327,8 @@ class LazyExportTests(unittest.TestCase):
     broker, and each of those now imports etc.portfolio_sheet -- which is what
     the five per-broker savers used to be, an every-run import that must not
     drag a transport in behind it. An eager class export in a broker's
-    __init__.py pulls the whole transport along: playwright for Ally, the
-    SnapTrade SDK for SnapTrade, on runs that never touch that broker.
+    __init__.py pulls the whole transport along: the SnapTrade SDK for
+    SnapTrade, on runs that never touch that broker.
     """
 
     def _import_in_subprocess(self, module: str, heavy: str) -> str:
@@ -349,14 +347,6 @@ class LazyExportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    def test_the_sheet_writer_does_not_drag_in_playwright(self) -> None:
-        self.assertIn(
-            "False",
-            self._import_in_subprocess(
-                "stonksmith.etc.portfolio_sheet", "playwright_stealth"
-            ),
-        )
-
     def test_the_sheet_writer_does_not_drag_in_the_snaptrade_sdk(self) -> None:
         self.assertIn(
             "False",
@@ -372,7 +362,7 @@ class LazyExportTests(unittest.TestCase):
         self.assertIn(
             "False",
             self._import_in_subprocess(
-                "stonksmith.etc.portfolio_sheet", "stonksmith.brokers.ally"
+                "stonksmith.etc.portfolio_sheet", "stonksmith.brokers.snaptrade"
             ),
         )
 

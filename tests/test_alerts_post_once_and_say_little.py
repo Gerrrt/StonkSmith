@@ -368,125 +368,25 @@ def counted(
     )
 
 
-class UnconfirmedUnitsTests(unittest.TestCase):
-    """Ally's nightly run is fresh by As Of and stale by units; only this sees it."""
+class RetiredUnitsRuleTests(unittest.TestCase):
+    """An old ally.db is reported by stale, not by a rule that asks for a sign-in.
 
-    def test_an_old_count_asks_for_a_sign_in(self) -> None:
-        found = alerts.unconfirmed_units(
-            holdings=[counted("2026-10-01 20:40:18")],
-            today=TODAY,
-            days=30,
-            details=False,
-        )
+    The units rule existed for the `ally` scraper, whose nightly run repriced a
+    count only a signed-in run could refresh. The scraper is gone, so nothing
+    can refresh that count any more and a banner telling somebody to sign in
+    would name a command that no longer exists. An ally.db left in place ages
+    like any other database, and `stale` is the rule that says so.
+    """
 
-        self.assertEqual([a.key for a in found], ["units:ally:ALLY-1"])
-        self.assertEqual(found[0].kind, "units")
-        self.assertIn("2026-10-01, 65 days ago", found[0].detail)
-        self.assertIn("--manual-login", found[0].detail)
-        # The lock screen gets neither the account name nor the date.
-        self.assertNotIn("Individual", found[0].summary)
-        self.assertNotIn("2026-10-01", found[0].summary)
-
-    def test_a_count_inside_the_window_is_quiet(self) -> None:
-        self.assertEqual(
-            alerts.unconfirmed_units(
-                holdings=[counted("2026-11-20 09:00:00")],
-                today=TODAY,
-                days=30,
-                details=False,
-            ),
-            [],
-        )
-
-    def test_the_newest_count_in_the_account_decides(self) -> None:
-        # A fund bought at the last sign-in is as fresh as the account.
-        holdings = [
-            counted("2026-06-01 10:00:00", symbol="VTI"),
-            counted("2026-12-01 10:00:00", symbol="BND"),
-        ]
-
-        self.assertEqual(
-            alerts.unconfirmed_units(
-                holdings=holdings, today=TODAY, days=30, details=False
-            ),
-            [],
-        )
-
-    def test_the_key_holds_as_the_count_ages(self) -> None:
-        first = alerts.unconfirmed_units(
-            holdings=[counted("2026-10-01")], today=TODAY, days=30, details=False
-        )
-        later = alerts.unconfirmed_units(
-            holdings=[counted("2026-10-01")],
-            today=TODAY + dt.timedelta(days=9),
-            days=30,
-            details=False,
-        )
-
-        self.assertEqual([a.key for a in first], [a.key for a in later])
-        self.assertEqual(first[0].summary, later[0].summary)
-
-    def test_brokers_that_count_for_themselves_are_left_alone(self) -> None:
-        # Manual and TSP counts are typed into config and accrue deposits on
-        # their own; an unfunded account would otherwise post forever.
-        holdings = [
-            counted("2025-01-01", broker="manual", account_key="M-1"),
-            counted("2025-01-01", broker="tsp", account_key="T-1"),
-            counted("2025-01-01", broker="snaptrade", account_key="S-1"),
-        ]
-
-        self.assertEqual(
-            alerts.unconfirmed_units(
-                holdings=holdings, today=TODAY, days=30, details=False
-            ),
-            [],
-        )
-
-    def test_no_stamp_or_an_unreadable_one_is_not_a_failure(self) -> None:
-        holdings = [
-            counted(None, account_key="A"),
-            counted("", account_key="B"),
-            counted("last Tuesday", account_key="C"),
-        ]
-
-        self.assertEqual(
-            alerts.unconfirmed_units(
-                holdings=holdings, today=TODAY, days=30, details=False
-            ),
-            [],
-        )
-
-    def test_zero_days_switches_it_off(self) -> None:
-        self.assertEqual(
-            alerts.unconfirmed_units(
-                holdings=[counted("2020-01-01")], today=TODAY, days=0, details=False
-            ),
-            [],
-        )
-
-    def test_details_names_the_account(self) -> None:
-        found = alerts.unconfirmed_units(
-            holdings=[counted("2026-10-01")], today=TODAY, days=30, details=True
-        )
-
-        self.assertIn("Individual", found[0].summary)
-
-    def test_evaluate_reports_it_by_default(self) -> None:
+    def test_an_old_count_raises_no_sign_in_alert(self) -> None:
         found = alerts.evaluate(
-            portfolio=Portfolio(holdings=(counted("2026-10-01"),)),
+            portfolio=Portfolio(holdings=(counted("2026-10-01 20:40:18"),)),
             settings=AlertSettings(),
             today=TODAY,
         )
 
-        self.assertIn("units:ally:ALLY-1", [a.key for a in found])
-
-        quiet = alerts.evaluate(
-            portfolio=Portfolio(holdings=(counted("2026-10-01"),)),
-            settings=AlertSettings(units_days=0),
-            today=TODAY,
-        )
-
-        self.assertNotIn("units:ally:ALLY-1", [a.key for a in quiet])
+        self.assertEqual([a for a in found if a.key.startswith("units:")], [])
+        self.assertNotIn("--manual-login", " ".join(a.detail for a in found))
 
 
 class SayLittleTests(unittest.TestCase):
@@ -793,7 +693,6 @@ class SettingsTests(UserConfigMixin, unittest.TestCase):
         self.assertEqual(settings.portfolio_move, 3.0)
         self.assertEqual(settings.position_move, 10.0)
         self.assertEqual(settings.stale_days, 14)
-        self.assertEqual(settings.units_days, 45)
         self.assertTrue(settings.drift)
         self.assertEqual(settings.notify, "auto")
         self.assertTrue(settings.show_details)
@@ -801,6 +700,9 @@ class SettingsTests(UserConfigMixin, unittest.TestCase):
             [problem.split()[0] for problem in refused],
             ["notify", "portfolio_move", "position_move", "drift"],
         )
+        # units_days belonged to the retired units rule. A config that still
+        # sets it is read without complaint rather than refused on every run.
+        self.assertNotIn("units_days", " ".join(refused))
 
 
 class DefaultSettingsTests(UserConfigMixin, unittest.TestCase):

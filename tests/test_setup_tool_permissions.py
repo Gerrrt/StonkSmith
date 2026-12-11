@@ -4,12 +4,12 @@
 """Every directory StonkSmith creates under its own state is owner-only.
 
 The files were only half the problem. A directory mode is the only control that
-reaches a file this tool did not write, and it does not write most of what sits
-under ~/.stonksmith/playwright: Playwright saves the trace, Chromium populates the
-profile, and the CDP profile is created by a command StonkSmith only prints. The
-trace is a DOM recording of a signed-in brokerage session, complete with
-screenshots; on the machine this was written on it was 30MB at 0644, reachable
-only because that directory happened to be 0700 by accident.
+reaches a file this tool did not write. The browser layer that used to fill
+~/.stonksmith/playwright is gone, but what it left there is not: Playwright saved
+the trace, Chromium populated the profile, and the trace is a DOM recording of a
+signed-in brokerage session, complete with screenshots. On the machine this was
+written on it was 30MB at 0644, reachable only because that directory happened
+to be 0700 by accident -- which is why a leftover one is still tightened.
 
 Two things this file exists to pin, both of which the obvious implementation gets
 wrong. mkdir(mode=...) is masked by the umask and does nothing at all when the
@@ -62,6 +62,7 @@ class SetupToolTests(unittest.TestCase):
             ("stonksmith_path", root),
             ("config_path", self.config),
             ("managed_dirs", (root, root / "workspaces", self.managed_tmp)),
+            ("retired_browser_path", root / "playwright"),
         ):
             patcher = patch.object(tool_setup, name, value)
             patcher.start()
@@ -93,21 +94,40 @@ class SetupToolTests(unittest.TestCase):
         # nothing at all -- an empty iterdir() satisfies every mode check in it.
         found = {p.name for p in self._directories()}
 
-        for expected in ("logs", "modules", "brokers", "workspaces", "playwright"):
+        for expected in ("logs", "modules", "brokers", "workspaces"):
             with self.subTest(directory=expected):
                 self.assertIn(expected, found)
 
     def test_it_tightens_a_directory_that_already_exists(self) -> None:
         # The case mkdir(mode=...) cannot reach, and the only case anyone with
-        # data on disk actually has. playwright/ is the one that matters: it
-        # holds the traces and the Chrome profiles, and nothing else protects
-        # them.
-        loosened: Path = self.root / "playwright"
+        # data on disk actually has.
+        loosened: Path = self.root / "workspaces"
         loosened.chmod(mode=0o755)
 
         tool_setup.setup_tool(logger=MagicMock())
 
         self.assertEqual(loosened.stat().st_mode & 0o777, OWNER_ONLY_DIR)
+
+    def test_it_no_longer_creates_the_browser_directory(self) -> None:
+        # The browser layer went with the ally broker. A fresh install has no
+        # browser session to protect, so it gets no directory for one.
+        self.assertFalse((self.root / "playwright").exists())
+
+    def test_a_leftover_browser_directory_is_tightened_and_named(self) -> None:
+        # An install that ran the ally broker still has its saved session here.
+        # Nothing reads it any more, but it is a signed-in browser session, so
+        # it stays owner-only and every run says where it is.
+        leftover: Path = self.root / "playwright"
+        leftover.mkdir(mode=0o755)
+        leftover.chmod(mode=0o755)
+        logger = MagicMock()
+
+        tool_setup.setup_tool(logger=logger)
+
+        self.assertEqual(leftover.stat().st_mode & 0o777, OWNER_ONLY_DIR)
+        self.assertTrue(leftover.is_dir(), "an operator's files were deleted")
+        said = " ".join(str(c) for c in logger.highlight.call_args_list)
+        self.assertIn(str(leftover), said)
 
     def test_the_config_it_copies_is_owner_only(self) -> None:
         # shutil.copy carries the source's mode across, and the shipped default

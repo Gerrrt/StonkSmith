@@ -53,10 +53,9 @@ with atheris.instrument_imports(include=["stonksmith"]):
 
     from stonksmith.brokers.monarch.broker import MonarchBroker
     from stonksmith.etc import alerts, backup, brief, mcp_client
-    from stonksmith.helpers import ally, dfas, normalize, quotes, tsp
+    from stonksmith.helpers import dfas, normalize, quotes, tsp
     from stonksmith.modules import monarch_module
 
-from bs4 import BeautifulSoup
 
 TESTS = Path(__file__).resolve().parent.parent / "tests"
 
@@ -576,11 +575,6 @@ TARGETS: dict[str, Target] = {
         lambda f: dfas.basic_pay_table(_text(f)),
         oracle=finite,
         seeds=("dfas_basic_pay_wo.html",),
-    ),
-    "ally.holdings": Target(
-        lambda f: ally.holdings(BeautifulSoup(_text(f), "html.parser")),
-        oracle=finite,
-        seeds=("ally_holdings.html",),
     ),
 }
 

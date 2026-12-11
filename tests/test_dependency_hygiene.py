@@ -3,7 +3,8 @@
 playwright-sm shipped its own top-level ``playwright_stealth/`` package, which
 overwrote the real playwright-stealth. Both wrote the same files, so whichever
 installed last won -- macOS resolved one, Linux CI the other, and the type check
-and test suite disagreed across platforms for days.
+and test suite disagreed across platforms for days. Both are gone with the
+browser layer, but the class of bug is not specific to them.
 """
 
 import importlib.metadata as md
@@ -65,13 +66,6 @@ class DependencyHygieneTests(unittest.TestCase):
             "or add it to KNOWN_NAMESPACE_PACKAGES if it is a real PEP 420 "
             "namespace package.",
         )
-
-    def test_playwright_stealth_resolves_to_the_real_distribution(self) -> None:
-        # The specific symptom of the collision: Stealth exists in
-        # playwright-stealth 2.x and not in playwright-sm's bundled copy.
-        from playwright_stealth import Stealth
-
-        self.assertTrue(callable(Stealth))
 
 
 if __name__ == "__main__":

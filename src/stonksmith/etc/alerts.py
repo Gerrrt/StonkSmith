@@ -7,7 +7,7 @@ Whether anything in the databases is worth interrupting somebody for.
 The brief answers "what moved" when somebody opens it, and `stale` answers
 "what stopped" with an exit status nobody reads unless it pages. Neither one
 reaches a person who is not already looking. This does: it reads the same
-databases, applies five rules, and posts one desktop notification when a rule
+databases, applies four rules, and posts one desktop notification when a rule
 fires.
 
 **Every rule reuses an answer that already exists rather than computing its
@@ -93,7 +93,7 @@ class Alert:
     #: nightly while the condition stands -- a day count, a percentage.
     key: str
 
-    #: "move", "position", "stale", "units", "drift" or "unreadable".
+    #: "move", "position", "stale", "drift" or "unreadable".
     kind: str
 
     #: The full sentence, for the printed report and the log.
@@ -312,103 +312,6 @@ def stale(
     ]
 
 
-#: Brokers whose unit count only a person can refresh, and the command that does.
-#: Ally honours no restored session (docs/scheduling.md), so its scheduled run
-#: reprices the units the last signed-in run read. That run's As Of is today's
-#: price date, which is why `stale` never sees the count ageing and this rule
-#: exists. Manual and TSP counts are typed into config and stay true until a
-#: deposit, which those brokers accrue for themselves, so they are not here: an
-#: account that is simply not funded would otherwise post forever.
-SIGN_IN_COUNTED: dict[str, str] = {
-    "ally": "uv run stonksmith ally -M ally --manual-login",
-}
-
-
-def _counted_on(stamp: str | None) -> dt.date | None:
-    """
-    The day a units_as_of stamp names, or None when it names none.
-
-    Ally writes a timestamp ("2026-08-07 20:40:18"); the date is all that is
-    compared, so the first ten characters are read and anything else is None
-    rather than an exception -- one odd row must not cost the night's alerts.
-    """
-
-    if not stamp:
-        return None
-
-    try:
-        return dt.date.fromisoformat(stamp.strip()[:10])
-
-    except ValueError:
-        return None
-
-
-def unconfirmed_units(
-    holdings: Iterable[HoldingRow], today: dt.date, days: int, details: bool
-) -> list[Alert]:
-    """
-    Every sign-in-counted account whose units no sign-in has confirmed lately.
-
-    Per account, on the newest count among its current holdings: a position
-    bought at the last sign-in is as fresh as the account. An account with no
-    stamp at all is left alone -- that is a database older than the column, and
-    the first signed-in run fills it. Keyed on the account, like stale, so the
-    hold sees the 31st day as the same condition as the 30th.
-    :param holdings: What is held now
-    :param today: The day being reported on
-    :param days: How old a count may get; 0 disables the rule
-    :param details: Whether the summary may name the account
-    :return: One alert per account whose count is too old
-    :rtype: list[Alert]
-    """
-
-    if days <= 0:
-        return []
-
-    newest: dict[tuple[str, str], tuple[dt.date, HoldingRow]] = {}
-
-    for row in holdings:
-        if row.broker not in SIGN_IN_COUNTED:
-            continue
-
-        counted: dt.date | None = _counted_on(row.units_as_of)
-
-        if counted is None:
-            continue
-
-        key: tuple[str, str] = (row.broker, row.account_key)
-
-        if key not in newest or counted > newest[key][0]:
-            newest[key] = (counted, row)
-
-    cutoff: dt.date = today - dt.timedelta(days=days)
-    found: list[Alert] = []
-
-    for (broker, account_key), (counted, row) in sorted(newest.items()):
-        if counted >= cutoff:
-            continue
-
-        age: int = (today - counted).days
-        found.append(
-            Alert(
-                key=f"units:{broker}:{account_key}",
-                kind="units",
-                detail=(
-                    f"{broker} / {row.account} is valued on units last read "
-                    f"{counted.isoformat()}, {age} days ago; a deposit since is "
-                    f"missing. Sign in: {SIGN_IN_COUNTED[broker]}"
-                ),
-                summary=(
-                    f"{row.account} ({broker}) needs a sign-in to recount units"
-                    if details
-                    else f"A {broker} account needs a sign-in; units {days}+ days old"
-                ),
-            )
-        )
-
-    return found
-
-
 def drift(
     holdings: Iterable[HoldingRow],
     classes: dict[str, str],
@@ -504,12 +407,6 @@ def evaluate(
     found: list[Alert] = unreadable(portfolio=portfolio)
     found += stale(
         portfolio=portfolio, today=today, days=settings.stale_days, details=details
-    )
-    found += unconfirmed_units(
-        holdings=portfolio.holdings,
-        today=today,
-        days=settings.units_days,
-        details=details,
     )
     found += portfolio_move(
         series=portfolio.net_worth, threshold=settings.portfolio_move, details=details

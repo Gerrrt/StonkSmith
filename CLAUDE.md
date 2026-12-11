@@ -95,7 +95,8 @@ bundled broker nobody runs shows `0 accounts` forever and still appears in the
 it ships to everyone and is run only by operators who have a 529.
 
 **`fidelity.db` is the other half, and the two are worth telling apart.** That
-broker was removed at 1.0, so `initialize_db()` no longer walks it and the file
+broker was removed at 1.0 (and `ally.db` behaves the same way since `ally` went
+at 2.0), so `initialize_db()` no longer walks it and the file
 is never recreated — but `read_workspace()` globs `*.db`, so an existing one
 keeps being read and keeps appearing in the same source list. A database that
 comes back is a broker that still ships; one that stays gone once moved is a

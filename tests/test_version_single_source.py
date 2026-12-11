@@ -10,7 +10,7 @@ this project keeps finding, and this instance was quiet in the worst way -- a
 what somebody correlates a strange database or a strange sheet against.
 
 **Two other copies of "0.1.0" exist in src/ and are deliberately left alone.**
-`modules/ally_module.py` and `brokers/tsp/broker.py` carry it inside a
+`brokers/manual/broker.py` and `brokers/tsp/broker.py` carry it inside a
 User-Agent, and the comment above the TSP one says why: tsp.gov's WAF answers a
 plain requests UA with a 403 and wants a second product/version token, so the
 string is shaped like a browser's because it has to be. That file states outright
@@ -286,7 +286,7 @@ class UserAgentTests(unittest.TestCase):
     #: The files, and the name each keeps its User-Agent under.
     AGENTS: tuple[tuple[Path, str], ...] = (
         (PACKAGE / "brokers" / "tsp" / "broker.py", "PRICE_USER_AGENT"),
-        (PACKAGE / "modules" / "ally_module.py", "QUOTE_USER_AGENT"),
+        (PACKAGE / "brokers" / "manual" / "broker.py", "QUOTE_USER_AGENT"),
     )
 
     def test_the_user_agents_are_literals_rather_than_derived(self) -> None:
@@ -324,8 +324,8 @@ class UserAgentTests(unittest.TestCase):
         # The source check above is only worth having if the assignment it found
         # is the one in effect -- a second assignment further down would make it
         # read the wrong line and pass on a file it had misread.
+        from stonksmith.brokers.manual.broker import QUOTE_USER_AGENT
         from stonksmith.brokers.tsp.broker import PRICE_USER_AGENT
-        from stonksmith.modules.ally_module import QUOTE_USER_AGENT
 
         held: dict[str, str] = {
             "PRICE_USER_AGENT": PRICE_USER_AGENT,

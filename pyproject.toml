@@ -9,9 +9,6 @@ dependencies = [
     "gspread>=6.1",
     "keyring>=25.0",
     "parsel>=1.9",
-    "playwright>=1.62.0",
-    # 1.x imports pkg_resources, which no longer exists on Python 3.14.
-    "playwright-stealth>=2",
     # Reads TSP quarterly statements, which are the only place a unit count
     # is stated without a login.
     "pypdf>=6.15.0",
@@ -203,9 +200,10 @@ select = [
 
 [tool.ruff.lint.mccabe]
 # 12 is what the worst function in src/ scores today, after four were split:
-# error_shape (16), to_amount (15), main (15) and ally's on_login (14). Set as a
-# ceiling rather than an aspiration -- it cannot be met by accident, and it stops
-# anything new being worse than the worst thing already here.
+# error_shape (16), to_amount (15), main (15) and the since-removed ally
+# broker's on_login (14). Set as a ceiling rather than an aspiration -- it
+# cannot be met by accident, and it stops anything new being worse than the
+# worst thing already here.
 #
 # Not lowered further on purpose. Below 12 the list stops being outliers and
 # becomes six functions sitting at exactly 10, most of them broker scrape loops

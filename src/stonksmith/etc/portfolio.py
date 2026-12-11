@@ -36,8 +36,8 @@ the failure this project keeps finding rather than a smaller feature.
 The account series is the fourth, and the first that is *constructed* rather
 than projected. The other three each render what some source said; this one
 renders what the portfolio was worth on a date, which no source ever says
-because the sources do not report together. Ally needs a manual sign-in and may
-go a week, TSP runs unattended, SnapTrade runs whenever -- so totalling the
+because the sources do not report together. Schwab 529 runs when someone runs
+it, TSP runs unattended, SnapTrade runs whenever -- so totalling the
 stored snapshots by date puts one broker's money on a date only that broker ran
 on, and draws a portfolio that repeatedly collapses and recovers while looking
 entirely like data. net_worth_history carries each account's last known value
@@ -168,11 +168,12 @@ TRANSACTION_COLUMNS: tuple[str, ...] = (
 #: Not the dashboard's STALE_DAYS, which is seven. That one answers "should a
 #: human look at this account", and a week is right for it. This one answers
 #: "may this account still be counted in a total", and a week is wrong for it:
-#: Ally needs a manual sign-in and routinely goes longer, so a seven-day horizon
-#: would drop a live account out of the series and restore it a run later. A
-#: chart built that way collapses and recovers while looking entirely like data,
-#: which is the failure this whole shape exists to avoid. Thirty days carries a
-#: monthly cadence without carrying a broker that has genuinely stopped.
+#: a broker that needs a person at sign-in routinely goes longer, so a
+#: seven-day horizon would drop a live account out of the series and restore it
+#: a run later. A chart built that way collapses and recovers while looking
+#: entirely like data, which is the failure this whole shape exists to avoid.
+#: Thirty days carries a monthly cadence without carrying a broker that has
+#: genuinely stopped.
 CARRY_DAYS: int = 30
 
 #: The account series, in order. One row per account per date on which anything
@@ -1259,7 +1260,7 @@ def net_worth_history(
     The account series, built so that every date sums the same set of accounts.
 
     **The problem this exists to solve is not plumbing.** Brokers do not scrape
-    on the same day: Ally needs a manual sign-in and may go a week, TSP runs
+    on the same day: Schwab 529 runs when someone runs it, TSP runs
     unattended, SnapTrade runs whenever. Group the stored snapshots by date and
     total them, and a date on which only one broker ran has one broker's money
     on it. The resulting chart shows a portfolio that repeatedly collapses and

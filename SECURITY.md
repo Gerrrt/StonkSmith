@@ -90,9 +90,8 @@ rm ~/.config/gspread/authorized_user.json
 ```
 
 **Everything StonkSmith writes is owner-only** — `0600` for files, `0700` for
-directories. That covers the account databases, the config, the run log, page
-captures and screenshots, the saved browser session, the Playwright trace, the
-Chromium profile directory, and gspread's stored Google credentials.
+directories. That covers the account databases, the config, the run log, and
+gspread's stored Google credentials.
 
 An `export` from `stonksmithdb` is the one file that goes wherever you point
 it, often outside `~/.stonksmith`, so it gets no cover from the directory mode.
@@ -108,11 +107,13 @@ check what the directory mode is meant to guarantee, as OpenSSH's
 by group or others. A plugin that fails is skipped with the reason. This is a
 POSIX check and does nothing on Windows.
 
-The directory modes are the load-bearing half: `~/.stonksmith/playwright` holds
-files StonkSmith does not write — Playwright saves the trace, Chromium populates
-the profile, and the CDP profile is created by a command StonkSmith only prints.
-A directory that cannot be traversed covers all of them without having to know
-they exist.
+The directory modes are the load-bearing half: a directory that cannot be
+traversed covers files StonkSmith did not write without having to know they
+exist. The case that made this matter was `~/.stonksmith/playwright`, where
+Playwright saved traces and Chromium populated profiles for the `ally` scraper.
+That browser layer was removed in 2.0, so nothing creates the directory any
+more; on an install that still has one, every run keeps it `0700` and names it
+until you delete it, because it holds a saved Ally session.
 
 **These modes are best-effort.** `src/stonksmith/etc/permissions.py` suppresses
 `OSError`, so on a filesystem without POSIX permissions — a Windows volume, a
@@ -120,13 +121,6 @@ network mount, some container binds — the chmod silently does nothing and the 
 carries on. That is a deliberate trade: a tool that refuses to record a balance
 because it could not set a mode is worse than one that records it. It does mean
 these are a hardening measure and not a guarantee.
-
-**Logged network calls are redacted.** `endpoint_of()`, `query_shape()`,
-`size_suffix()` and `error_shape()` in `src/stonksmith/etc/browser_connection.py`
-drop query strings, mask path segments that look like ids or tokens, report
-response sizes from the header rather than by reading the body, and print only
-keys plus values that look like machine-readable codes. `names_a_code()` matches
-whole words specifically so that `passcode` never reaches a log.
 
 **Backups are encrypted to a key this machine does not hold.**
 `stonksmithdb backup` packs every workspace's databases and the config into one
@@ -227,14 +221,6 @@ process on the machine through `ps`. Use `add creds` in `stonksmithdb` plus
 `-id`. The same applies to the `-p <file>` form, which reads a plaintext file you
 maintain.
 
-### A CDP browser is drivable by anything local
-
-`--browser cdp` requires Chrome started with `--remote-debugging-port`. While
-that port is open, any local process can drive the signed-in session. StonkSmith
-cannot authenticate that channel — nothing can; that is what the protocol is.
-
-*Mitigation:* close the window when the run finishes.
-
 ### The scheduled run holds keychain access
 
 macOS `cron` cannot reach the login keychain, so the supported schedule is a
@@ -247,24 +233,20 @@ created them world-readable in a directory every user shares. **An agent
 installed before that change still writes to `/tmp`** until it is reinstalled
 from the current plist, and the old file stays there until macOS sweeps it.
 
-### Captures and screenshots are not redacted
-
-The redaction above applies to the response log. A page capture is the raw
-signed-in page: account numbers, balances, and whatever 2FA context was on
-screen. They are `0600`, and `docs/live-verification.md` invites you to quote one
-in an issue — read it before you do.
-
 ## Automation and bot detection
 
-StonkSmith uses `playwright-stealth`, passes
-`--disable-blink-features=AutomationControlled`, and sends a browser User-Agent
-to `dfas.mil` rather than identifying itself. Two brokers cannot be reached any
-other way; one of them refuses an automated login outright, which is why the
-human types the password and StonkSmith attaches afterwards.
+Since 2.0 StonkSmith drives no browser and ships no evasion. The `ally`
+scraper used `playwright-stealth` and hid the automation flag to get past a
+bot-detected login; it was the last broker that needed to, and it went with
+Playwright when Ally moved to Monarch's official connector. What remains is one
+browser-shaped User-Agent, sent to `dfas.mil` for the public pay table, which
+refuses a plain one; `brokers/tsp/broker.py` records what was measured.
 
 This is stated plainly because a public repository that ships evasion and does
-not mention it is worse than one that does. Automating a login may conflict with
-a brokerage's terms of service. It is your account and your call.
+not mention it is worse than one that does, and one that stopped shipping it
+should say that too. Automating a login may conflict with a brokerage's terms
+of service. Schwab 529's form post is the one automated login left, and it is
+your account and your call.
 
 ## Supply chain
 
@@ -298,7 +280,7 @@ In place:
   the same top-level import name. It exists because that happened: `playwright-sm`
   shipped its own `playwright_stealth/`, macOS and Linux CI resolved different
   copies, and the type check and the test suite disagreed across platforms for
-  days.
+  days. Both packages are gone since 2.0; the check stays for the next pair.
 
 A full assessment against the threat model is in
 [`docs/pentest-report.md`](docs/pentest-report.md). The seeded parser fuzzer
