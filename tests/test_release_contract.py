@@ -31,6 +31,9 @@ CHANGELOG = REPO / "CHANGELOG.md"
 PYPROJECT = REPO / "pyproject.toml"
 WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 
+#: The one name the SBOM goes by, from the step that writes it to the release.
+SBOM = "release/stonksmith.cdx.json"
+
 #: A Keep a Changelog release heading: `## [1.2.3] - 2026-08-12`.
 RELEASE_HEADING = re.compile(r"^## \[(?P<version>\d+\.\d+\.\d+)\]", re.MULTILINE)
 
@@ -223,7 +226,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # an already-built artifact.
         self.assertEqual(
             self.jobs["publish"]["permissions"],
-            {"id-token": "write", "contents": "write"},
+            {"id-token": "write", "contents": "write", "attestations": "read"},
         )
 
         for name, job in self.jobs.items():
@@ -277,6 +280,27 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "one SLSA provenance attestation, then one SBOM attestation",
         )
 
+    def test_the_sbom_attested_is_the_file_the_build_wrote(self) -> None:
+        # 1.1.0's first run stopped here. `sbom-path` takes one path, not a
+        # glob, so `release/*.cdx.json` was looked up as a literal file name and
+        # the attest job failed with "SBOM file not found". Nothing reached PyPI,
+        # because publish needs attest, but the tag had to be pushed again. A
+        # name written once in the SBOM step and named exactly here cannot drift.
+        sbom_path: str = next(
+            step["with"]["sbom-path"]
+            for step in self.jobs["attest"]["steps"]
+            if "sbom-path" in step.get("with", {})
+        )
+        writes: str = next(
+            step["run"]
+            for step in self.jobs["build"]["steps"]
+            if step.get("name") == "SBOM"
+        )
+
+        self.assertEqual(sbom_path, SBOM)
+        self.assertFalse(set("*?[") & set(sbom_path), "sbom-path is not a glob")
+        self.assertIn(f"-o {SBOM}", writes)
+
     def test_provenance_is_verified_before_anything_is_spent(self) -> None:
         # PyPI is the step that cannot be undone, so the files about to go
         # there are checked against this repository's release workflow and
@@ -306,7 +330,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         runs: str = "\n".join(step.get("run", "") for step in steps)
 
         self.assertNotIn("dist/", runs.split("uv build", 1)[1].split("twine")[0])
-        self.assertIn('-o "release/', runs)
+        self.assertIn("-o release/", runs)
 
         for name in ("Release notes", "SBOM"):
             with self.subTest(step=name):
@@ -320,7 +344,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         )
 
         self.assertIn("--notes-file release/notes.md", command)
-        self.assertIn("release/*.cdx.json", command)
+        self.assertIn(SBOM, command)
 
     def test_every_job_states_its_permissions(self) -> None:
         # A job with no permissions block inherits the repository default, which
