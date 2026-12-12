@@ -1,0 +1,67 @@
+name: Security site
+
+# Publishes the threat model, the assessment reports, the case study, the CTF
+# walkthroughs and SECURITY.md to GitHub Pages, rendered by
+# scripts/build_security_site.py. The markdown is the source; this only runs
+# when it, the builder or this file changes on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "SECURITY.md"
+      - "scripts/build_security_site.py"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+# One deploy at a time, and a running one is never cancelled half-published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Reads the repository and writes an artifact. It runs the project's
+    # locked dependencies, so it gets no permission it does not use.
+    permissions:
+      contents: read
+    steps:
+      # Pinned to commits, as in ci.yml, and for the same reason.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # What this job builds is served publicly under the repository's
+          # name, so it restores no cache another run could have written --
+          # the same reasoning as the release build.
+          enable-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Build the site
+        run: uv run --no-sync python scripts/build_security_site.py _site
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # The only job that can touch Pages, and it runs no project code: it
+    # deploys the artifact the build job made. id-token is how deploy-pages
+    # proves to Pages which workflow run it is.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
