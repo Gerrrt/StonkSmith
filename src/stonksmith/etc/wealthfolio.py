@@ -156,6 +156,11 @@ class AccountExport:
     #: What the operator should know about this account's snapshot.
     notes: list[str] = field(default_factory=list)
 
+    #: Symbol to the unit price StonkSmith valued it at, for every position
+    #: whose parts all carried a value. Never written to a file: the push
+    #: hands these to Wealthfolio for the assets it cannot price itself.
+    prices: dict[str, float] = field(default_factory=dict)
+
 
 @dataclass(frozen=True, slots=True)
 class Export:
@@ -274,7 +279,7 @@ def holdings_rows(
             None if known is None or row.cost_basis is None else known + row.cost_basis
         )
 
-        if " " in symbol:
+        if not is_ticker(symbol):
             notes.append(
                 f"{symbol!r} is not a ticker, so Wealthfolio needs a manual "
                 "price for it"
@@ -305,6 +310,60 @@ def holdings_rows(
         )
 
     return rows, notes
+
+
+def is_ticker(symbol: str) -> bool:
+    """
+    Whether a symbol could be a market listing, as against a fund's name.
+
+    TSP's ``C Fund`` and ``L 2050`` and a 529 portfolio's name have no market
+    price anywhere, and all of them have a space in them; no exchange ticker
+    does. That is the whole test, and it errs one way only: a fund code with no
+    space reads as a ticker, so it is left to Wealthfolio's importer to
+    confirm, which is the safe side.
+    :param symbol: The symbol as the source gave it
+    :return: False for a name with whitespace in it
+    :rtype: bool
+    """
+
+    return not any(ch.isspace() for ch in symbol.strip())
+
+
+def unit_prices(positions: Iterable[HoldingRow]) -> dict[str, float]:
+    """
+    The unit price each symbol was valued at, from its value over its units.
+
+    Positions of one symbol are added together, as ``holdings_rows`` adds
+    them. A symbol any part of which has no value or no units gets no price,
+    rather than a price from the parts that had one, which would be wrong by
+    exactly the part left out.
+    :param positions: One account's newest snapshot's positions
+    :return: Symbol, as the source gave it, to its unit price
+    :rtype: dict[str, float]
+    """
+
+    values: dict[str, float | None] = {}
+    units: dict[str, float] = {}
+
+    for row in positions:
+        symbol: str = (row.symbol or "").strip()
+
+        if not symbol:
+            continue
+
+        known: float | None = values.get(symbol, 0.0)
+        values[symbol] = (
+            None
+            if known is None or row.value is None or row.units is None
+            else known + row.value
+        )
+        units[symbol] = units.get(symbol, 0.0) + (row.units or 0.0)
+
+    return {
+        symbol: value / units[symbol]
+        for symbol, value in values.items()
+        if value is not None and units[symbol] > 0 and value > 0
+    }
 
 
 def kind_of(tx_type: str | None) -> str | None:
@@ -443,6 +502,7 @@ def build_export(portfolio: Portfolio) -> Export:
         export.holdings, export.notes = holdings_rows(
             account=account, positions=positions.get(key, [])
         )
+        export.prices = unit_prices(positions=positions.get(key, []))
 
         for movement in sorted(
             movements.get(key, []),

@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 2.0.0
-Codename: Frank Castle
+Version : 2.1.0
+Codename: Felix Leiter
 
 Brokers:
   Available Brokers
@@ -521,8 +521,10 @@ To keep the dashboard current without importing anything, name the accounts
 under `[WEALTHFOLIO] accounts`, store a Wealthfolio access token once with
 `uv run stonksmithdb wealthfolio --set-token`, and the nightly agent's
 `wealthfolio --push` saves each account's snapshot into a running Wealthfolio
-through its local MCP server. See
-[*Pushing every night*](docs/wealthfolio.md#pushing-every-night).
+through its local MCP server. Funds Wealthfolio cannot price, such as TSP's and a
+529's, are created there and given StonkSmith's price each day, so every account
+shows its real value every morning. See
+[*The daily dashboard*](docs/wealthfolio.md#the-daily-dashboard).
 
 Back up every workspace, encrypted to a key that does not live on this machine,
 and prove the backup restores:

@@ -506,7 +506,8 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         ``--push`` then saves the accounts named under ``[WEALTHFOLIO]
         accounts`` straight into a running Wealthfolio, through its local MCP
-        server; etc/wealthfolio_push.py has how. ``wealthfolio --set-token``
+        server, with the day's price of each fund Wealthfolio cannot price
+        itself; etc/wealthfolio_push.py has how. ``wealthfolio --set-token``
         stores the Personal Access Token that needs, read from a prompt and
         never from argv.
 

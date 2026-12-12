@@ -9,12 +9,37 @@ the two disagree.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
 ### Added
 
+- **Wealthfolio is a daily dashboard of every account, not only the ticker
+  ones.** `stonksmithdb wealthfolio --push` now prices the funds Wealthfolio
+  cannot: TSP's `C Fund` and `L 2050`, a 529 portfolio, any asset Wealthfolio
+  holds as hand-priced. Each night it saves StonkSmith's unit price for each on
+  the snapshot's date, through Wealthfolio's own price preview and save
+  (`prepare_quote_import`, `commit_quote_import`), so Wealthfolio's charts and
+  returns follow them instead of holding their first price forever. Only assets
+  Wealthfolio reports as hand-priced are given a price, so a ticker keeps its
+  provider's. [*The daily dashboard*](docs/wealthfolio.md#the-daily-dashboard).
+- **A fund that is not a ticker needs no import by hand.** The push creates it
+  in Wealthfolio as a hand-priced asset the first time it sees it, so TSP goes
+  straight into an empty Holdings-mode account. A new ticker still stops its
+  account until it is imported once, because only Wealthfolio's importer
+  confirms its exchange.
+- **The push names every account it did not push.** A workspace account that no
+  `[WEALTHFOLIO] accounts` line names is listed at the end of the printout. It is
+  not a failure.
 - **Walkthroughs of the CTF lab.** `docs/ctf-walkthroughs/` tells each of the
   five lab solves as a short post: how the bug was spotted, the exploit, the
   root cause, the fix and how it is proved, and how the finding would be rated
   in a report. The link check now covers these and the lab's own Markdown.
+
+### Changed
+
+- **The Wealthfolio token needs Market data (write) when an account holds a
+  fund that is not a ticker.** A token made without it keeps working for every
+  account of tickers alone, and a push that needs it fails saying so.
 
 ## [2.0.0] - 2026-12-11
 
@@ -1010,7 +1035,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.0.0
 [1.1.1]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v1.1.0
