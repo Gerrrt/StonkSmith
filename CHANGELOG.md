@@ -9,6 +9,13 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **Walkthroughs of the CTF lab.** `docs/ctf-walkthroughs/` tells each of the
+  five lab solves as a short post: how the bug was spotted, the exploit, the
+  root cause, the fix and how it is proved, and how the finding would be rated
+  in a report. The link check now covers these and the lab's own Markdown.
+
 ## [2.0.0] - 2026-12-11
 
 **Breaking.** This release removes a shipped broker and a base class a broker

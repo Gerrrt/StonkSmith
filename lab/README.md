@@ -42,7 +42,7 @@ curl -s -c jar -d 'username=demo&password=demo' http://127.0.0.1:8765/login
 
 The source is in scope, so this is white-box: read
 [`stonksmith_lab.py`](stonksmith_lab.py) as you go. Spoilers are in
-[`writeups/`](writeups/), one file per challenge.
+[`writeups/`](#write-ups), one file per challenge.
 
 | # | Challenge | Class | Where to start |
 | --- | --- | --- | --- |
@@ -73,3 +73,7 @@ request, so a fix cannot pass by refusing everything.
 3. [Report Card: path traversal](writeups/03-report-card-path-traversal.md)
 4. [Alias Attack: stored XSS](writeups/04-alias-attack-stored-xss.md)
 5. [Neighbour's Ledger: IDOR](writeups/05-neighbours-ledger-idor.md)
+
+The same five solves are told as shorter, blog-style posts in
+[`docs/ctf-walkthroughs/`](../docs/ctf-walkthroughs/README.md), each with how
+the finding would be rated in a report.
