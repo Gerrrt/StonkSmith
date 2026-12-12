@@ -1,0 +1,23 @@
+title: Holdings search broke the SQL parser
+id: 833d7813-41ba-4d3e-bf8e-8e8de96f27fb
+status: experimental
+description: >-
+  The application logged a database error from the holdings search. User input reaching the SQL parser is the usual first step of an injection.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/01-vault-search-sqli.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: search
+    outcome: error
+  condition: selection
+falsepositives:
+  - "A schema change or a bug that breaks the query for everyone (many households at once, not one session)."
+level: medium

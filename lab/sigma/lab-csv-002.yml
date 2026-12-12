@@ -1,0 +1,23 @@
+title: Auditor opened an export with a live formula in it
+id: 906defa1-50f5-4fa0-b54b-9c6b9ac4dd88
+status: experimental
+description: >-
+  Success rule: an export handed to a reviewer held at least one cell a spreadsheet would run.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/02-audit-trail-csv-injection.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.execution
+  - attack.t1204.002
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: auditor.review
+    live_formulas|gt: 0
+  condition: selection
+falsepositives:
+  - "None while exports neutralise formula cells; any hit means the neutralising step is missing."
+level: critical

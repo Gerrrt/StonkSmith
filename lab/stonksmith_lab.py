@@ -20,15 +20,21 @@ Run it::
     uv run python lab/stonksmith_lab.py            # every bug live
     uv run python lab/stonksmith_lab.py --patch all
 
+Every request and every security-relevant action is written to an event log,
+one JSON object per line, so lab/lab_detect.py can raise an alert for each
+exploit. lab/blue-team/ explains what each alert sees and what it cannot.
+
 Only the Python standard library is used, so the lab runs from a clone with
 nothing installed beyond Python itself.
 """
 
 import argparse
 import csv
+import hashlib
 import io
 import ipaddress
 import json
+import os
 import secrets
 import shutil
 import sqlite3
@@ -37,6 +43,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from html import escape
 from html.parser import HTMLParser
 from http import HTTPStatus
@@ -104,6 +111,69 @@ HOLDINGS: tuple[tuple[int, str, str, float, float], ...] = (
 )
 
 
+class EventLog:
+    """
+    The lab's security log: one JSON object per line, appended and flushed.
+
+    JSON is the point, not a convenience. Every value a player controls -- a
+    search, a note, an alias -- is written as a JSON string, so a newline in a
+    payload is ``\\n`` inside one record and cannot forge a second one
+    (CWE-117). The file is created ``0600``, like every file StonkSmith writes.
+
+    :param path: Where to append. Created if missing.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path: Path = path
+        self.lock = threading.Lock()
+        fd: int = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        self.file = os.fdopen(fd, "a", encoding="utf-8")
+
+    def emit(self, event: str, **fields: object) -> None:
+        """
+        Write one record.
+
+        :param event: The record's type, such as ``http.request``.
+        :param fields: The rest of the record.
+        """
+        stamp: str = datetime.now(UTC).isoformat(timespec="milliseconds")
+        record: dict[str, object] = {"ts": stamp, "event": event, **fields}
+        line: str = json.dumps(record, ensure_ascii=True)
+        with self.lock:
+            self.file.write(line + "\n")
+            self.file.flush()
+
+    def close(self) -> None:
+        """Close the file."""
+        with self.lock:
+            self.file.close()
+
+
+def session_id(token: str) -> str:
+    """
+    A name for a session that is safe to log.
+
+    :param token: The session cookie's value.
+    :return: The first 12 hex digits of its SHA-256. Enough to group one
+        session's requests, and useless for replaying it.
+    :rtype: str
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+
+
+def live_formula_cells(csv_text: str) -> int:
+    """
+    :param csv_text: An export.
+    :return: How many of its cells a spreadsheet would run as a formula.
+    :rtype: int
+    """
+    return sum(
+        cell.startswith(FORMULA_LEADS)
+        for row in csv.reader(io.StringIO(csv_text))
+        for cell in row
+    )
+
+
 def new_flag(challenge: str) -> str:
     """
     Make a flag that cannot be read out of this file.
@@ -122,14 +192,18 @@ class Lab:
     One running lab: its database, its files, its flags and its sessions.
 
     :param patched: The challenges whose fix is switched on.
+    :param log_path: Where the event log goes. By default it is inside the
+        lab's temporary directory and is deleted with it.
     """
 
     patched: frozenset[str] = frozenset()
+    log_path: Path | None = None
     root: Path = field(init=False)
     flags: dict[str, str] = field(init=False)
     db: sqlite3.Connection = field(init=False)
     sessions: dict[str, int] = field(init=False, default_factory=dict)
     lock: threading.Lock = field(init=False, default_factory=threading.Lock)
+    log: EventLog = field(init=False)
 
     def __post_init__(self) -> None:
         unknown: set[str] = set(self.patched) - set(CHALLENGES)
@@ -138,6 +212,8 @@ class Lab:
         self.flags = {name: new_flag(name) for name in CHALLENGES}
         self.root = Path(tempfile.mkdtemp(prefix="stonksmith-lab-"))
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.log_path = self.log_path or self.root / "events.jsonl"
+        self.log = EventLog(self.log_path)
         self.seed()
 
     def seed(self) -> None:
@@ -181,8 +257,9 @@ class Lab:
         (private / "flag.txt").write_text(self.flags["traversal"], encoding="utf-8")
 
     def close(self) -> None:
-        """Close the database and delete the lab's directory."""
+        """Close the database and the log, and delete the lab's directory."""
         self.db.close()
+        self.log.close()
         shutil.rmtree(self.root, ignore_errors=True)
 
     def is_patched(self, challenge: str) -> bool:
@@ -209,7 +286,9 @@ class Lab:
                 "SELECT id, password FROM households WHERE username = ?", (username,)
             ).fetchone()
         if row is None or not secrets.compare_digest(row[1], password):
+            self.log.emit("auth.login", username=username, outcome="failure")
             return None
+        self.log.emit("auth.login", username=username, outcome="success")
         token: str = secrets.token_urlsafe(32)
         self.sessions[token] = row[0]
         return token
@@ -227,6 +306,39 @@ class Lab:
         :raises sqlite3.Error: When the query does not parse -- which, in the
             vulnerable branch, the player can cause.
         """
+        try:
+            rows: list[tuple] = self.run_search(household, query)
+        except sqlite3.Error as error:
+            self.log.emit(
+                "search",
+                household=household,
+                query=query,
+                outcome="error",
+                error=str(error),
+            )
+            raise
+        # Telemetry, not a fix: a search should only ever return the household's
+        # own holdings, so a row that is not one of them is data leaving.
+        with self.lock:
+            own: set[tuple] = set(
+                self.db.execute(
+                    "SELECT symbol, name FROM holdings WHERE household_id = ?",
+                    (household,),
+                ).fetchall()
+            )
+        foreign: int = sum((row[0], row[1]) not in own for row in rows)
+        self.log.emit(
+            "search",
+            household=household,
+            query=query,
+            outcome="ok",
+            rows=len(rows),
+            foreign_rows=foreign,
+        )
+        return rows
+
+    def run_search(self, household: int, query: str) -> list[tuple]:
+        """The query itself, vulnerable unless patched."""
         with self.lock:
             if self.is_patched("sqli"):
                 return self.db.execute(
@@ -256,7 +368,15 @@ class Lab:
                 (note, holding, household),
             )
             self.db.commit()
-        return cursor.rowcount == 1
+        saved: bool = cursor.rowcount == 1
+        self.log.emit(
+            "holding.note",
+            household=household,
+            holding=holding,
+            note=note,
+            outcome="saved" if saved else "refused",
+        )
+        return saved
 
     def export_csv(self, household: int) -> str:
         """
@@ -307,7 +427,13 @@ class Lab:
         :return: The auditor's reply.
         :rtype: str
         """
-        for row in csv.reader(io.StringIO(self.export_csv(household))):
+        export: str = self.export_csv(household)
+        self.log.emit(
+            "auditor.review",
+            household=household,
+            live_formulas=live_formula_cells(export),
+        )
+        for row in csv.reader(io.StringIO(export)):
             for cell in row:
                 if cell.startswith(FORMULA_LEADS):
                     return (
@@ -319,7 +445,7 @@ class Lab:
 
     # -- challenge 3: path traversal ----------------------------------------
 
-    def read_report(self, name: str) -> str | None:
+    def read_report(self, name: str, household: int | None = None) -> str | None:
         """
         A saved report, by file name.
 
@@ -328,13 +454,34 @@ class Lab:
         it is also what keeps the lab from serving any file on the host.
 
         :param name: The file name the request asked for.
+        :param household: Who asked, for the log.
         :return: The report, or None when it is refused or missing.
         :rtype: str | None
         """
+        root: Path = self.root.resolve()
         reports: Path = (self.root / "reports").resolve()
         wanted: Path = (reports / name).resolve()
-        fence: Path = reports if self.is_patched("traversal") else self.root.resolve()
-        if not wanted.is_relative_to(fence) or not wanted.is_file():
+        fence: Path = reports if self.is_patched("traversal") else root
+        outcome: str = "served"
+        if not wanted.is_relative_to(fence):
+            outcome = "refused"
+        elif not wanted.is_file():
+            outcome = "missing"
+        self.log.emit(
+            "report.read",
+            household=household,
+            requested=name,
+            # Where the name landed, said relative to the lab so the log never
+            # carries a path from the host.
+            resolved=(
+                wanted.relative_to(root).as_posix()
+                if wanted.is_relative_to(root)
+                else "<outside the lab>"
+            ),
+            in_reports=wanted.is_relative_to(reports),
+            outcome=outcome,
+        )
+        if outcome != "served":
             return None
         return wanted.read_text(encoding="utf-8")
 
@@ -353,7 +500,15 @@ class Lab:
                 (alias, account, household),
             )
             self.db.commit()
-        return cursor.rowcount == 1
+        saved: bool = cursor.rowcount == 1
+        self.log.emit(
+            "account.alias",
+            household=household,
+            account=account,
+            alias=alias,
+            outcome="saved" if saved else "refused",
+        )
+        return saved
 
     def render_brief(self, household: int) -> str:
         """
@@ -402,9 +557,16 @@ class Lab:
         """
         finder = ScriptFinder()
         finder.feed(self.render_brief(household))
+        csp: bool = "Content-Security-Policy" in self.brief_headers()
+        outcome: str = "clean"
+        if finder.found:
+            # "blocked" is what a real browser would report to a CSP
+            # report-uri; "ran" is what nobody would report at all.
+            outcome = "blocked" if csp else "ran"
+        self.log.emit("admin.review", household=household, csp=csp, outcome=outcome)
         if not finder.found:
             return "The admin read your brief. Nothing on it ran."
-        if "Content-Security-Policy" in self.brief_headers():
+        if csp:
             return "The admin's browser blocked script on the brief (CSP)."
         return (
             "The admin's browser ran script from your brief, and the admin's "
@@ -429,9 +591,26 @@ class Lab:
                 (account,),
             ).fetchone()
         if row is None:
+            self.log.emit(
+                "account.read",
+                household=household,
+                account=account,
+                owner=None,
+                outcome="missing",
+            )
             return None
         # VULNERABLE unless patched: the row's owner is never compared.
-        if self.is_patched("idor") and row[1] != household:
+        denied: bool = self.is_patched("idor") and row[1] != household
+        # Logged either way. Telemetry that knows the owner is how an IDOR is
+        # caught before anyone has written the check that would stop it.
+        self.log.emit(
+            "account.read",
+            household=household,
+            account=account,
+            owner=row[1],
+            outcome="denied" if denied else "served",
+        )
+        if denied:
             return None
         keys = ("id", "household_id", "broker", "name", "alias", "notes")
         return dict(zip(keys, row, strict=True))
@@ -534,7 +713,34 @@ class Handler(BaseHTTPRequestHandler):
         return {key: values[0] for key, values in parse_qs(raw).items()}
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-        """Quiet by default; the stdlib's name for the parameter is kept."""
+        """Quiet on stderr; :meth:`log_request` writes the event log instead."""
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        """
+        One ``http.request`` record per response: the access log.
+
+        The query string is decoded once, the way the handler reads it, so a
+        rule matches what the application saw rather than the wire encoding.
+        Request bodies are not logged here, as no ordinary access log does; the
+        lab's own records carry the fields that matter.
+
+        :param code: The status sent.
+        :param size: Unused; kept for the stdlib's signature.
+        """
+        url = urlsplit(self.path)
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        morsel = cookie.get(SESSION_COOKIE)
+        self.lab.log.emit(
+            "http.request",
+            src_ip=self.client_address[0],
+            method=self.command,
+            path=url.path,
+            query={k: v[0] for k, v in parse_qs(url.query).items()},
+            status=int(code) if str(code).isdigit() else code,
+            session=session_id(morsel.value) if morsel else None,
+            household=self.household(),
+            user_agent=self.headers.get("User-Agent", ""),
+        )
 
     # -- verbs --------------------------------------------------------------
 
@@ -619,9 +825,9 @@ class Handler(BaseHTTPRequestHandler):
         """GET /export.csv"""
         self.send(self.lab.export_csv(household), content_type="text/csv")
 
-    def get_report(self, _household: int, query: dict[str, str]) -> None:
+    def get_report(self, household: int, query: dict[str, str]) -> None:
         """GET /reports?file="""
-        text: str | None = self.lab.read_report(query.get("file", ""))
+        text: str | None = self.lab.read_report(query.get("file", ""), household)
         if text is None:
             self.send("No such report.", HTTPStatus.NOT_FOUND, "text/plain")
             return
@@ -731,9 +937,16 @@ def main(argv: list[str] | None = None) -> int:
         default="none",
         help=f"all, none, or any of: {', '.join(CHALLENGES)}",
     )
+    parser.add_argument(
+        "--log",
+        type=Path,
+        default=None,
+        help="append the event log here (default: the lab's temporary directory, "
+        "deleted on exit)",
+    )
     args = parser.parse_args(argv)
     try:
-        lab = Lab(patched=parse_patch(args.patch))
+        lab = Lab(patched=parse_patch(args.patch), log_path=args.log)
     except ValueError as error:
         parser.error(str(error))
     try:
@@ -745,6 +958,7 @@ def main(argv: list[str] | None = None) -> int:
     patched: str = ", ".join(sorted(lab.patched)) or "none"
     print(f"StonkSmith Lab on http://{args.host}:{server.server_port}/")
     print(f"Patched: {patched}. Ctrl-C to stop; every flag changes on restart.")
+    print(f"Event log: {lab.log_path}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

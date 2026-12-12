@@ -1,0 +1,26 @@
+title: Session asked for another household's account
+id: baef3d17-3c7c-4762-9ebb-6bc13fa2be80
+status: experimental
+description: >-
+  An account read where the account's owner is not the signed-in household. Attempt rule (CWE-639): fires whether the read was served or denied.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/05-neighbours-ledger-idor.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: account.read
+  filter_own:
+    owner|fieldref: household
+  filter_missing:
+    owner: null
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - "A shared account added to two households, if the app ever supports one."
+level: medium

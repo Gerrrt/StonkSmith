@@ -1,0 +1,27 @@
+title: Spreadsheet formula saved in a holding note
+id: 7c946872-e301-4455-ad53-9bcf8956da0a
+status: experimental
+description: >-
+  A free-text note that starts with a character a spreadsheet treats as a formula (OWASP's list: = + - @ tab CR) and is not a plain number. Attempt rule (CWE-1236).
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/02-audit-trail-csv-injection.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.execution
+  - attack.t1204.002
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: holding.note
+    # = + - @ tab CR, written as regex escapes rather than raw control
+    # characters, which some backends mangle.
+    note|re: '^[=+@\t\r-]'
+  filter_plain_number:
+    note|re: '^[-+]?\$?[\d,]*\.?\d+%?$'
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - "A note written as a bulleted list ('- sell in January'). A spreadsheet would still try to evaluate it, so it is worth neutralising even when it is not worth an alert."
+level: high
