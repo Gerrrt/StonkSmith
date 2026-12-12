@@ -9,6 +9,15 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **The security work has one address.** The threat model, both assessment
+  reports, the case study, the CTF walkthroughs and `SECURITY.md` are published
+  to GitHub Pages by `.github/workflows/pages.yml`, rendered from the same
+  markdown by `scripts/build_security_site.py`, with a landing page in
+  [`docs/security-portfolio.md`](docs/security-portfolio.md). Nothing ships in
+  the package; this is the repository's site, not the tool's.
+
 ## [2.1.0] - 2026-12-12
 
 ### Added
