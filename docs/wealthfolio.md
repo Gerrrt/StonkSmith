@@ -62,9 +62,9 @@ date of the run, for a source that gives none).
   beside the recorded units as a second holding of the same fund. `avgCost` is the
   total cost over the total units, and is left blank unless every part had a cost.
 - **A fund code that is not a ticker is written as it is.** TSP's `L 2050` and a
-  529 portfolio name have no market price that Wealthfolio can fetch. Either rename
-  the symbol in the importer's symbol-mapping step, or add it in Wealthfolio as a
-  manual asset and set its price there.
+  529 portfolio name have no market price that Wealthfolio can fetch. Importing
+  by hand, add it in Wealthfolio as a manual asset and set its price there. The
+  [nightly push](#pushing-every-night) does both for you, every day.
 
 ### The activities log
 
@@ -133,24 +133,49 @@ uv run stonksmithdb wealthfolio --set-token  # once: store Wealthfolio's access 
 straight into a running Wealthfolio, so the dashboard is current the morning after
 the nightly sync and nothing is imported by hand. The nightly agent runs it after
 the backup. It uses Wealthfolio's own local MCP server (Settings, *AI agent
-access*) and four of its tools: `get_accounts`, `get_holdings_snapshots`, and
-`prepare_holdings_snapshot` then `commit_holdings_snapshot`, which are the preview
-and save behind Wealthfolio's holdings form. Nothing writes to Wealthfolio's
-database by any other route. The tools are from Wealthfolio's
+access*) and seven of its tools: `get_accounts`, `get_holdings_snapshots` and
+`get_asset` to read; `prepare_holdings_snapshot` then `commit_holdings_snapshot`,
+the preview and save behind Wealthfolio's holdings form; and
+`prepare_quote_import` then `commit_quote_import`, the preview and save behind its
+price editor. Nothing writes to Wealthfolio's database by any other route. The
+tools are from Wealthfolio's
 [MCP server guide](https://wealthfolio.app/docs/guide/mcp-server/) and its source,
 as of December 2026.
 
+### The daily dashboard
+
+Set up once, the push keeps every named account in Wealthfolio at the value
+StonkSmith has for it, each morning:
+
+- **Tickers are priced by Wealthfolio** from its market data providers, as they
+  would be for any account. The push sends units, cash and cost.
+- **Funds that are not tickers are priced by StonkSmith.** TSP's `C Fund` and
+  `L 2050` and a 529 portfolio have no price anywhere Wealthfolio can fetch, so
+  each night the push saves the unit price StonkSmith valued the fund at, on the
+  snapshot's date. Wealthfolio's charts and returns then follow those funds the
+  way they follow a ticker, instead of holding the first price forever.
+- **A fund that is not a ticker is created by the push.** The first time it sees
+  one, it adds it to Wealthfolio as a hand-priced asset. So TSP, which is nothing
+  but such funds, goes straight into an empty Wealthfolio account with no import
+  at all.
+- **Every account is accounted for.** The printout ends by naming any account in
+  the workspace that no `[WEALTHFOLIO] accounts` line names, so the dashboard
+  cannot quietly leave one out.
+
 ### Setting it up, once
 
-1. **Import each account's holdings file by hand first**, as above, into a
-   **Holdings**-mode account that no broker connection syncs. That is where
-   Wealthfolio's importer confirms each symbol's listing, which the push then
-   reuses. It never guesses one.
+1. **Create one Wealthfolio account per StonkSmith account**, in **Holdings**
+   mode, that no broker connection syncs. **For an account with tickers in it,
+   import its holdings file by hand once**, as above. That is where Wealthfolio's
+   importer confirms each ticker's exchange, which the push then reuses. It never
+   guesses one. An account with no tickers, such as TSP, needs no import.
 2. **Turn the server on.** In Wealthfolio, open Settings, *AI agent access*,
    enable it, and turn on *Start automatically*.
 3. **Create a token** there with exactly these scopes: *Accounts (read)*,
-   *Holdings & value (read)* and *Holdings (write)*. Nothing else is used, so
-   nothing else should be granted. Then store it:
+   *Holdings & value (read)*, *Holdings — write*, and *Market data — write* if any
+   account holds a fund that is not a ticker. Nothing else is used, so nothing
+   else should be granted. A token made before 2.1.0 without the last one keeps
+   working for every account of tickers alone. Then store it:
    `uv run stonksmithdb wealthfolio --set-token`. It is read from a prompt that
    does not echo, never from the command line, and kept in the OS keyring.
 4. **Name the accounts** in `~/.stonksmith/stonksmith.conf`, with the label the
@@ -170,19 +195,30 @@ as of December 2026.
 ### What it saves, and what it will not
 
 - **A snapshot replaces that date's holdings in Wealthfolio**, and a position left
-  out of it is a position sold. So an account is pushed only when every symbol in
-  it is an asset Wealthfolio already holds in that account. A new symbol, such as
+  out of it is a position sold. So an account is pushed only when every ticker in
+  it is an asset Wealthfolio already holds in that account. A new ticker, such as
   a fund bought this week, leaves the whole account alone, and the printout names
-  the symbol: import that account's file by hand once, and the next push
-  includes it.
+  it: import that account's file by hand once, and the next push includes it. A
+  new fund that is not a ticker is the exception, because it has no listing to
+  confirm: it is created as a hand-priced asset.
+- **Only a hand-priced asset is given a price.** The push asks Wealthfolio which
+  assets it prices by hand and saves prices for those alone, so a ticker keeps
+  its provider's prices. A fund code with no space in it, such as a 529 code,
+  reads as a ticker and needs one import by hand; once Wealthfolio has it as a
+  manual asset, the push prices it like any other.
+- **StonkSmith's price for the day wins.** If Wealthfolio already holds a
+  different price on the snapshot's date, the push replaces it: it is either the
+  first price Wealthfolio took from the average cost, or a figure StonkSmith has
+  since revised. A price Wealthfolio's preview refuses stops that account's
+  prices, and none of them is saved.
 - **A cost StonkSmith does not know is carried** from Wealthfolio's stored
   position. Sending zero would book the whole position as gain.
 - **Cash is always sent**, as the `$CASH` row or as no cash. Wealthfolio reads a
   missing cash list as "keep yesterday's", which would hide a withdrawal.
 - **Wealthfolio previews first, and a preview with errors is never saved.** The
   errors are printed.
-- **The printout is counts**: positions saved, added, changed and removed, never
-  a quantity or a balance.
+- **The printout is counts**: positions saved, added, changed and removed, funds
+  created and prices saved, never a quantity, a price or a balance.
 
 ### When it does nothing, and when it fails
 
@@ -191,7 +227,9 @@ as of December 2026.
 | No accounts are named | `0`, says so |
 | Wealthfolio is closed, or its server is off | `0`, says so. The files are still current |
 | No token is stored, or Wealthfolio refuses it | `1`. Create a new token; Wealthfolio's tokens are not renewed |
-| A named account was not pushed: no such Wealthfolio account, two with that name, not in Holdings mode, synced by a broker, a new symbol, or a refused preview | `1`, with the reason. The other accounts are still pushed |
+| A named account was not pushed: no such Wealthfolio account, two with that name, not in Holdings mode, synced by a broker, a new ticker, or a refused preview | `1`, with the reason. The other accounts are still pushed |
+| A snapshot was saved but its prices were not: a refused price, or a token without *Market data — write* | `1`, with the reason, and the scope named when that is it |
+| A workspace account is named by no `[WEALTHFOLIO] accounts` line | `0`. The printout names it |
 
 On macOS the token is in the login keychain, so run this from the LaunchAgent and
 not from cron, for the reason given in

@@ -47,7 +47,7 @@ UNKNOWN_VERSION: str = "unknown"
 #: README.md quotes the banner and so states this name a second time. That copy
 #: used to go stale silently; tests/test_version_single_source.py now holds it to
 #: this one, which is the only reason it is safe to keep both.
-CODENAME: str = "Frank Castle"
+CODENAME: str = "Felix Leiter"
 
 #: Brokers that used to ship, and what reads their accounts now. Without this,
 #: `stonksmith ally` in a crontab written before 2.0 fails as argparse's

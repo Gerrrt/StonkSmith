@@ -390,7 +390,8 @@ the key, not for this agent.
 numbers. It rewrites the CSV files under `~/.stonksmith/exports/wealthfolio`, then
 saves each account named under `[WEALTHFOLIO] accounts` into a running Wealthfolio
 through Wealthfolio's own local MCP server, so the dashboard is current in the
-morning with nothing imported by hand.
+morning with nothing imported by hand. Funds Wealthfolio cannot price itself, such
+as TSP's, get tonight's price from StonkSmith in the same step.
 [*Pushing every night*](wealthfolio.md#pushing-every-night) has the one-time setup.
 
 - **Wealthfolio closed is not a failure.** It is a desktop app, so on most nights

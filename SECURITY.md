@@ -141,8 +141,9 @@ Wealthfolio's own `mcp.lock`, opened without following a link and trusted only i
 it is a regular file this user owns, writable by nobody else, naming a live
 process of this user's. Otherwise nothing is sent. The HTTP client ignores proxy
 settings from the environment and follows no redirect. Give the token only the
-three scopes the push needs: Accounts (read), Holdings & value (read) and
-Holdings (write). See [`docs/wealthfolio.md`](docs/wealthfolio.md#pushing-every-night).
+scopes the push needs: Accounts (read), Holdings & value (read) and Holdings
+(write), plus Market data (write) when an account holds a fund that is not a
+ticker, whose daily price the push saves. See [`docs/wealthfolio.md`](docs/wealthfolio.md#pushing-every-night).
 
 **The Monarch sign-in happens once, by hand.** `stonksmith monarch --sign-in`
 uses OAuth with PKCE and a loopback redirect on `127.0.0.1`, refuses any

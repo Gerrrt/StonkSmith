@@ -12,12 +12,26 @@ them.
 
 **What it talks to.** Wealthfolio's desktop app runs an MCP server on
 ``127.0.0.1`` when *Settings -> AI agent access* is on, guarded by a Personal
-Access Token the operator creates there. Four of its tools are used:
-``get_accounts``, ``get_holdings_snapshots``, ``prepare_holdings_snapshot`` and
-``commit_holdings_snapshot``. The last two are Wealthfolio's own preview and
-save, behind the same service as its holdings form, so nothing here writes to
-its database by any other route. The token needs Accounts (read), Holdings &
-value (read) and Holdings (write), and nothing else.
+Access Token the operator creates there. Seven of its tools are used:
+``get_accounts``, ``get_holdings_snapshots`` and ``get_asset`` to read;
+``prepare_holdings_snapshot`` then ``commit_holdings_snapshot`` to save a
+snapshot; and ``prepare_quote_import`` then ``commit_quote_import`` to save the
+day's price of a fund Wealthfolio cannot price itself. Each pair is
+Wealthfolio's own preview and save, behind the same services as its holdings
+form and its price editor, so nothing here writes to its database by any other
+route. The token needs Accounts (read), Holdings & value (read) and Holdings
+(write), plus Market data (write) only when an account holds such a fund.
+
+**Every account, every night, at the right value.** A fund that is not a
+ticker -- TSP's ``C Fund`` or ``L 2050``, a 529 portfolio -- has no price
+Wealthfolio can fetch, so left alone it would show its first price forever and
+the dashboard would drift from the portfolio a little more each day. So such a
+fund is created in Wealthfolio as a hand-priced asset the first time it is
+pushed, and every push then saves StonkSmith's unit price for it on the
+snapshot's date. An account made only of such funds and cash, which is what TSP
+is, needs no import by hand at all. Only assets Wealthfolio itself marks as
+priced by hand are priced: a market listing keeps its provider's prices, and a
+quote saved over one would freeze it.
 
 **The token is only ever sent to Wealthfolio itself.** Wealthfolio takes port
 8639 if it is free and a random one if not, and writes the port it got to
@@ -62,7 +76,7 @@ from stonksmith.etc.mcp_client import (
     OAuthState,
     SignInRequired,
 )
-from stonksmith.etc.wealthfolio import CASH_SYMBOL
+from stonksmith.etc.wealthfolio import CASH_SYMBOL, is_ticker
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,9 +105,17 @@ TIMEOUT: float = 30.0
 #: What the operator is told when the token is missing or refused.
 SETUP_HINT: str = (
     "create one in Wealthfolio under Settings -> AI agent access with Accounts "
-    "(read), Holdings & value (read) and Holdings (write), then run "
+    "(read), Holdings & value (read) and Holdings (write), and Market data "
+    "(write) for a fund it cannot price, then run "
     "`stonksmithdb wealthfolio --set-token`"
 )
+
+#: The instrument type a hand-priced fund is created with. Wealthfolio reads it
+#: as an equity; with a MANUAL quote mode it needs no exchange or provider.
+FUND_TYPE: str = "MUTUAL_FUND"
+
+#: Wealthfolio's limit on quotes in one call.
+QUOTE_BATCH: int = 100
 
 
 class NotRunning(Exception):
@@ -354,37 +376,45 @@ def find_account(client: McpClient, name: str) -> dict[str, Any]:
     return account
 
 
-def stored_assets(client: McpClient, account_id: str) -> Stored:
+def stored_assets(
+    client: McpClient, account_id: str, date: str | None = None
+) -> Stored:
     """
-    Every asset the account's newest stored snapshot holds, by symbol.
+    Every asset one of the account's stored snapshots holds, by symbol.
+
+    An account with no snapshot yet holds nothing, which is not an error: an
+    account of hand-priced funds is pushed from empty, and one with a ticker in
+    it is stopped by that ticker, with the reason.
     :param client: The MCP client
     :param account_id: Wealthfolio's account id
+    :param date: The snapshot to read; the newest when None
     :return: The assets
     :rtype: Stored
-    :raises McpError: When the account has no snapshot yet
     """
 
-    listing: Any = client.call_tool("get_holdings_snapshots", {"accountId": account_id})
-    snapshots: list[Any] = _as_list(
-        listing.get("snapshots") if isinstance(listing, dict) else None
-    )
-    dates: list[str] = sorted(
-        (
-            snapshot["date"]
-            for snapshot in snapshots
-            if isinstance(snapshot, dict) and isinstance(snapshot.get("date"), str)
-        ),
-        reverse=True,
-    )
-
-    if not dates:
-        raise McpError(
-            "it has no snapshot yet; import its holdings file in Wealthfolio "
-            "once, so the importer can confirm each listing"
+    if date is None:
+        listing: Any = client.call_tool(
+            "get_holdings_snapshots", {"accountId": account_id}
+        )
+        snapshots: list[Any] = _as_list(
+            listing.get("snapshots") if isinstance(listing, dict) else None
+        )
+        dates: list[str] = sorted(
+            (
+                snapshot["date"]
+                for snapshot in snapshots
+                if isinstance(snapshot, dict) and isinstance(snapshot.get("date"), str)
+            ),
+            reverse=True,
         )
 
+        if not dates:
+            return Stored(assets={})
+
+        date = dates[0]
+
     newest: Any = client.call_tool(
-        "get_holdings_snapshots", {"accountId": account_id, "date": dates[0]}
+        "get_holdings_snapshots", {"accountId": account_id, "date": date}
     )
     assets: dict[str, tuple[str, float | None] | None] = {}
 
@@ -416,15 +446,17 @@ def snapshot_arguments(
     """
     The arguments for Wealthfolio's snapshot tools, from one account's export.
 
-    Every position names an asset Wealthfolio already holds. Cash is the
-    export's ``$CASH`` row, or an explicit empty list when it wrote none:
-    Wealthfolio reads a missing cash list as "keep what was there".
+    Every position names an asset Wealthfolio already holds, except a fund
+    that is not a ticker, which is described as a new hand-priced asset for
+    Wealthfolio to create. Cash is the export's ``$CASH`` row, or an explicit
+    empty list when it wrote none: Wealthfolio reads a missing cash list as
+    "keep what was there".
     :param account: The account's export
     :param account_id: Wealthfolio's account id
     :param stored: What Wealthfolio already holds for it
     :return: The arguments
     :rtype: dict[str, Any]
-    :raises McpError: When a symbol has no single stored asset
+    :raises McpError: When a ticker has no single stored asset
     """
 
     dates: set[str] = {row[0] for row in account.holdings}
@@ -443,6 +475,10 @@ def snapshot_arguments(
             continue
 
         known = stored.assets.get(symbol.strip().upper(), ())
+
+        if known == () and not is_ticker(symbol):
+            positions.append(new_fund(symbol, quantity, average, currency))
+            continue
 
         if known == ():
             unknown.append(symbol)
@@ -480,6 +516,37 @@ def snapshot_arguments(
         "positions": positions,
         "cash": cash,
     }
+
+
+def new_fund(symbol: str, quantity: str, average: str, currency: str) -> dict[str, Any]:
+    """
+    A snapshot position that creates a hand-priced fund in Wealthfolio.
+
+    No exchange and no provider, because there is none: the fund is priced
+    only by the quotes the push saves for it. An average cost StonkSmith knows
+    goes with it, and Wealthfolio takes that as the fund's first price until
+    the push's own quote replaces it on the same day.
+    :param symbol: The fund's name, as the source gave it
+    :param quantity: Units, as the export wrote them
+    :param average: Average cost per unit, or empty
+    :param currency: Its currency
+    :return: The position
+    :rtype: dict[str, Any]
+    """
+
+    position: dict[str, Any] = {
+        "symbol": symbol.strip(),
+        "name": symbol.strip(),
+        "quoteCcy": currency,
+        "instrumentType": FUND_TYPE,
+        "quoteMode": "MANUAL",
+        "quantity": float(quantity),
+    }
+
+    if average:
+        position["averageCost"] = float(average)
+
+    return position
 
 
 def _messages(values: Any) -> list[str]:
@@ -535,6 +602,211 @@ def save_snapshot(client: McpClient, arguments: dict[str, Any]) -> dict[str, int
     return counts
 
 
+def hand_priced(client: McpClient, stored: Stored) -> dict[str, tuple[str, str]]:
+    """
+    The stored assets Wealthfolio prices by hand, by symbol.
+
+    Asked of Wealthfolio, one asset at a time, rather than inferred from the
+    symbol: a fund code the importer was told is a manual asset is one, and a
+    ticker is not, whatever either looks like.
+    :param client: The MCP client
+    :param stored: The account's stored assets
+    :return: Symbol to (asset id, quote currency)
+    :rtype: dict[str, tuple[str, str]]
+    """
+
+    found: dict[str, tuple[str, str]] = {}
+
+    for symbol, known in sorted(stored.assets.items()):
+        if known is None:
+            continue
+
+        detail: Any = client.call_tool("get_asset", {"assetId": known[0]})
+        asset: Any = detail.get("asset") if isinstance(detail, dict) else None
+
+        if (
+            isinstance(asset, dict)
+            and asset.get("quoteMode") == "MANUAL"
+            and isinstance(asset.get("quoteCurrency"), str)
+        ):
+            found[symbol] = (known[0], asset["quoteCurrency"])
+
+    return found
+
+
+def quote_rows(
+    account: AccountExport, date: str, manual: dict[str, tuple[str, str]]
+) -> list[dict[str, Any]]:
+    """
+    The day's price for each hand-priced fund the export has a price for.
+    :param account: The account's export
+    :param date: The snapshot's date
+    :param manual: Symbol to (asset id, quote currency), from ``hand_priced``
+    :return: Rows for Wealthfolio's quote tools
+    :rtype: list[dict[str, Any]]
+    :raises McpError: When a fund is quoted in a currency the export is not in
+    """
+
+    currencies: dict[str, str] = {
+        symbol.strip().upper(): currency
+        for _date, symbol, _quantity, _average, currency in account.holdings
+    }
+    rows: list[dict[str, Any]] = []
+
+    for symbol, price in sorted(account.prices.items()):
+        key: str = symbol.strip().upper()
+
+        if key not in manual:
+            continue
+
+        asset_id, quote_currency = manual[key]
+
+        if currencies.get(key) != quote_currency:
+            raise McpError(
+                f"{symbol} is priced in {quote_currency} in Wealthfolio, not "
+                f"{currencies.get(key)}"
+            )
+
+        rows.append(
+            {
+                "assetId": asset_id,
+                "date": date,
+                "price": round(price, 6),
+                "currency": quote_currency,
+            }
+        )
+
+    return rows
+
+
+def save_quotes(client: McpClient, rows: list[dict[str, Any]]) -> int:
+    """
+    Preview the day's prices, then save them, StonkSmith's over any other.
+
+    The push owns the prices of the hand-priced funds in the accounts it is
+    named for, as it owns their snapshots: a different price stored for the
+    day is a figure StonkSmith has since revised, or the first price
+    Wealthfolio took from the average cost, so it is replaced rather than left
+    as a conflict that would stop every price after it. A row the preview
+    calls invalid stops the batch, and nothing in it is saved.
+    :param client: The MCP client
+    :param rows: From ``quote_rows``
+    :return: How many prices were saved, not counting ones already stored
+    :rtype: int
+    :raises McpError: When the preview or the save refuses a row
+    """
+
+    saved: int = 0
+
+    for start in range(0, len(rows), QUOTE_BATCH):
+        batch: list[dict[str, Any]] = [
+            dict(row) for row in rows[start : start + QUOTE_BATCH]
+        ]
+        preview: Any = client.call_tool("prepare_quote_import", {"quotes": batch})
+        results: list[Any] = _as_list(
+            preview.get("rows") if isinstance(preview, dict) else None
+        )
+
+        if len(results) != len(batch):
+            raise McpError("Wealthfolio's price preview did not answer every row")
+
+        for row, result in zip(batch, results, strict=True):
+            outcome: Any = result.get("outcome") if isinstance(result, dict) else None
+
+            if outcome == "conflict":
+                row["overwrite"] = True
+
+            elif outcome not in ("create", "update", "skip"):
+                detail: list[str] = _messages(
+                    result.get("errors") if isinstance(result, dict) else None
+                )
+                raise McpError(
+                    "Wealthfolio refused a price: "
+                    + ("; ".join(detail) or f"outcome {outcome!r}")
+                )
+
+        committed: Any = client.call_tool("commit_quote_import", {"quotes": batch})
+
+        if not isinstance(committed, dict) or committed.get("committed") is not True:
+            detail = _messages(
+                committed.get("message") if isinstance(committed, dict) else None
+            )
+            raise McpError(
+                "Wealthfolio did not save the prices: "
+                + ("; ".join(detail) or "no reason given")
+            )
+
+        count: Any = committed.get("saved")
+        saved += count if type(count) is int else 0
+
+    return saved
+
+
+def push_account(
+    client: McpClient, account: AccountExport, name: str
+) -> tuple[str, list[str]]:
+    """
+    Save one account's snapshot, then its hand-priced funds' prices.
+    :param client: The MCP client
+    :param account: The account's export
+    :param name: Its name in Wealthfolio
+    :return: (what was saved, for the printout; any failure after the save)
+    :rtype: tuple[str, list[str]]
+    :raises McpError: When the snapshot was not saved
+    """
+
+    target: dict[str, Any] = find_account(client=client, name=name)
+    arguments: dict[str, Any] = snapshot_arguments(
+        account=account,
+        account_id=target["id"],
+        stored=stored_assets(client=client, account_id=target["id"]),
+    )
+    counts: dict[str, int] = save_snapshot(client=client, arguments=arguments)
+    created: int = sum("assetId" not in position for position in arguments["positions"])
+    said: str = (
+        f"snapshot for {arguments['date']} saved, "
+        f"{len(arguments['positions'])} positions ({counts['added']} added, "
+        f"{counts['changed']} changed, {counts['removed']} removed)"
+    )
+
+    if created:
+        said += f", {created} new hand-priced fund{'s' if created != 1 else ''}"
+
+    if not account.prices:
+        return said, []
+
+    try:
+        # Read back from the day just saved, so a fund created by it has an id.
+        manual = hand_priced(
+            client=client,
+            stored=stored_assets(
+                client=client, account_id=target["id"], date=arguments["date"]
+            ),
+        )
+        rows: list[dict[str, Any]] = quote_rows(
+            account=account, date=arguments["date"], manual=manual
+        )
+        priced: int = save_quotes(client=client, rows=rows) if rows else 0
+
+    except SignInRequired:
+        raise
+
+    except (McpError, httpx.HTTPError) as e:
+        problem: str = f"its prices were not saved, {e}"
+
+        if "scope" in str(e).casefold():
+            problem += (
+                "; a hand-priced fund needs the token to have Market data (write)"
+            )
+
+        return said, [problem]
+
+    if rows:
+        said += f", {len(rows)} hand-priced ({priced} new prices)"
+
+    return said, []
+
+
 def push(
     export: Export, mapping: dict[str, str], client: McpClient
 ) -> tuple[list[str], bool]:
@@ -572,13 +844,7 @@ def push(
             continue
 
         try:
-            target: dict[str, Any] = find_account(client=client, name=name)
-            arguments: dict[str, Any] = snapshot_arguments(
-                account=account,
-                account_id=target["id"],
-                stored=stored_assets(client=client, account_id=target["id"]),
-            )
-            counts: dict[str, int] = save_snapshot(client=client, arguments=arguments)
+            said, after = push_account(client=client, account=account, name=name)
 
         except SignInRequired:
             raise
@@ -588,10 +854,21 @@ def push(
             failed = True
             continue
 
+        lines.append(f"[+] {label} -> {name}: {said}")
+
+        for problem in after:
+            lines.append(f"[-] {label} -> {name}: {problem}")
+            failed = True
+
+    unnamed: list[str] = sorted(
+        label for label, account in by_label.items() if label not in mapping
+    )
+
+    if unnamed:
         lines.append(
-            f"[+] {label} -> {name}: snapshot for {arguments['date']} saved, "
-            f"{len(arguments['positions'])} positions ({counts['added']} added, "
-            f"{counts['changed']} changed, {counts['removed']} removed)"
+            f"[*] {len(unnamed)} account{'s' if len(unnamed) != 1 else ''} not "
+            "named under [WEALTHFOLIO] accounts, so not in the dashboard: "
+            + ", ".join(unnamed)
         )
 
     return lines, failed
