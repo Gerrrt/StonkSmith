@@ -1,0 +1,25 @@
+title: SQL syntax in the holdings search
+id: 460e758c-6bf9-450e-9fc7-15b4ad6fb4cd
+status: experimental
+description: >-
+  A ticker search carrying a quote, a SQL comment, a statement break, UNION or SELECT, SQLite's catalogue, or a tautology. Attempt rule (CWE-89): fires whether or not the query is parameterised.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/01-vault-search-sqli.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection_route:
+    event: http.request
+    path: /holdings
+  selection_payload:
+    query.q|re|i: '''|--|/\*|;|\b(union|select|sqlite_master|pragma|load_extension|randomblob)\b|\bor\b\s+\S+\s*='
+  condition: all of selection_*
+falsepositives:
+  - "A fund name typed with an apostrophe. Tickers never hold one, so tune by route rather than by dropping the quote."
+level: high

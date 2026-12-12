@@ -1,0 +1,23 @@
+title: Script ran in an admin's browser on a household's brief
+id: af720c14-ecd3-4962-b276-5df7cf0684ce
+status: experimental
+description: >-
+  Success rule: a reviewer opened a household's brief and script on it ran, because nothing escaped it and no Content-Security-Policy blocked it.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/04-alias-attack-stored-xss.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.credential-access
+  - attack.t1539
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: admin.review
+    outcome: ran
+  condition: selection
+falsepositives:
+  - "None. The brief has no script of its own."
+level: critical

@@ -1,0 +1,25 @@
+title: Path traversal sequence in a report name
+id: e5f25f5b-cb27-423b-a17e-29f5b773a31e
+status: experimental
+description: >-
+  A report file name holding a parent step, an absolute path, a backslash, a NUL, or an encoding that survived one decode. Attempt rule (CWE-22).
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/03-report-card-path-traversal.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection_route:
+    event: http.request
+    path: /reports
+  selection_payload:
+    query.file|re|i: '\.\.|^[/\\]|\\|\x00|%2e|%2f|%5c|%00'
+  condition: all of selection_*
+falsepositives:
+  - "None from the lab's own links, which name report files directly."
+level: high

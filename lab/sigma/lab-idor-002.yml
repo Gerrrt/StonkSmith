@@ -1,0 +1,27 @@
+title: Another household's account was served
+id: 7270d2f6-0991-40c8-969e-cff03b6b3062
+status: experimental
+description: >-
+  Success rule: an account read returned an account owned by a household other than the signed-in one.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/05-neighbours-ledger-idor.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: account.read
+    outcome: served
+  filter_own:
+    owner|fieldref: household
+  filter_missing:
+    owner: null
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - "As LAB-IDOR-001, but served: none while ownership is checked."
+level: critical

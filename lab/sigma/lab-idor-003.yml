@@ -1,0 +1,49 @@
+title: Account read through the API
+id: 3b19810a-149a-47a3-a1b9-40ddbaeb9522
+name: lab_account_api_read
+status: experimental
+description: >-
+  Every request for one account by id. Not an alert on its own; the
+  correlation below counts them.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/05-neighbours-ledger-idor.md
+author: StonkSmith Lab
+date: 2026-12-12
+logsource:
+  product: stonksmith_lab
+  service: events
+detection:
+  selection:
+    event: http.request
+    path|startswith: /api/accounts/
+  condition: selection
+level: informational
+---
+title: One session asked for 5+ different accounts within 5 minutes
+id: 0ef511f9-51d9-425c-ac28-12cd6a50d174
+status: experimental
+description: >-
+  Enumeration: a session walking account ids. The demo household has three
+  accounts, so an honest session stays under five. Probe rule; pairs with
+  LAB-IDOR-001 and LAB-IDOR-002, which say whether the walk crossed into
+  another household and whether it got anything.
+references:
+  - https://github.com/Gerrrt/StonkSmith/blob/main/lab/blue-team/05-neighbours-ledger-idor.md
+author: StonkSmith Lab
+date: 2026-12-12
+tags:
+  - attack.initial-access
+  - attack.t1190
+correlation:
+  type: value_count
+  rules:
+    - lab_account_api_read
+  group-by:
+    - session
+  timespan: 5m
+  condition:
+    field: path
+    gte: 5
+falsepositives:
+  - "A household with more than four accounts browsing them quickly. Raise the threshold to the largest household's account count plus one."
+level: medium
