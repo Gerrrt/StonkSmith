@@ -30,6 +30,10 @@ the two disagree.
 - **The push names every account it did not push.** A workspace account that no
   `[WEALTHFOLIO] accounts` line names is listed at the end of the printout. It is
   not a failure.
+- **Walkthroughs of the CTF lab.** `docs/ctf-walkthroughs/` tells each of the
+  five lab solves as a short post: how the bug was spotted, the exploit, the
+  root cause, the fix and how it is proved, and how the finding would be rated
+  in a report. The link check now covers these and the lab's own Markdown.
 
 ### Changed
 

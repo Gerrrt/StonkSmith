@@ -51,6 +51,12 @@ SOURCES: tuple[Path, ...] = (
     REPO / "CHANGELOG.md",
     REPO / "CLAUDE.md",
     *sorted((REPO / "docs").glob("*.md")),
+    # The CTF walkthroughs sit a level down and link back up into src/, tests/
+    # and lab/ more densely than any record here, which is exactly the kind of
+    # pointer that goes stale when a file moves. The lab's own README and
+    # spoiler write-ups cite the same files, so they are held the same way.
+    *sorted((REPO / "docs" / "ctf-walkthroughs").glob("*.md")),
+    *sorted((REPO / "lab").rglob("*.md")),
 )
 
 #: An inline markdown link, `[text](target)`. Reference-style links and bare URLs
