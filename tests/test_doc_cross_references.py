@@ -51,6 +51,10 @@ SOURCES: tuple[Path, ...] = (
     REPO / "CHANGELOG.md",
     REPO / "CLAUDE.md",
     *sorted((REPO / "docs").glob("*.md")),
+    # The site's own pages, which link down into docs/ and out to the README
+    # and SECURITY.md; scripts/build_site.py turns the same links into the
+    # site's addresses, and its test checks those.
+    *sorted((REPO / "docs" / "site").glob("*.md")),
     # The CTF walkthroughs sit a level down and link back up into src/, tests/
     # and lab/ more densely than any record here, which is exactly the kind of
     # pointer that goes stale when a file moves. The lab's own README and

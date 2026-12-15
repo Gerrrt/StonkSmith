@@ -2,12 +2,12 @@
 # Licensed under the MIT License
 
 """
-Every link on the published security site lands somewhere real.
+Every link on the published site lands somewhere real, and every command is on it.
 
-scripts/build_security_site.py renders the security write-ups to GitHub Pages,
-and rewrites their links on the way: a link to another page on the site becomes
-that page's ``.html``, and a link to anything else -- a test, a source file, the
-lab -- becomes the same file on GitHub. Get that wrong and the site still builds,
+scripts/build_site.py renders the user guide to GitHub Pages, and rewrites
+links on the way: a link to another page on the site becomes that page's
+``.html``, and a link to anything else -- a test, a source file, the README --
+becomes the same file on GitHub. Get that wrong and the site still builds,
 every page still renders, and the broken link is found by the reader it was
 built for. tests/test_doc_cross_references.py checks the markdown; this checks
 what the markdown turns into, which is a different set of addresses.
@@ -15,16 +15,22 @@ what the markdown turns into, which is a different set of addresses.
 So the site is built into a temporary directory and every ``href`` and ``src``
 on it is resolved: a relative one must name a file the build wrote, and its
 fragment an ``id`` on that page; a GitHub one must name a path that exists in
-this repository. Three more things are held while the site is in hand:
+this repository. Four more things are held while the site is in hand:
 
-- Every CTF walkthrough is on it, so a sixth cannot be written and left off.
-- Raw HTML in the markdown comes out as text. The stored-XSS walkthrough
-  quotes its payloads, and with HTML passed through, one quoted in prose
-  rather than in a code span would run on the page that explains it.
+- Every ``stonksmithdb`` command is on the commands page. The page is written
+  by hand, so a new command can ship without it, and a guide that leaves out
+  a command reads as a tool that does not have it.
+- Every section and option in the shipped config is on the configuration
+  page, which is cut from that file rather than written: a cut in the wrong
+  place drops a section without an error.
+- Raw HTML in the markdown comes out as text, so markup quoted in prose cannot
+  run on the page that quotes it.
 - The Pages workflow runs this builder, so the file tested is the file shipped.
 """
 
+import configparser
 import importlib.util
+import re
 import tempfile
 import unittest
 from html.parser import HTMLParser
@@ -33,7 +39,7 @@ from typing import Any
 
 from package_tree import REPO
 
-SCRIPT_FILE: Path = REPO / "scripts" / "build_security_site.py"
+SCRIPT_FILE: Path = REPO / "scripts" / "build_site.py"
 GITHUB_BLOB: str = "https://github.com/Gerrrt/StonkSmith/blob/main/"
 GITHUB_TREE: str = "https://github.com/Gerrrt/StonkSmith/tree/main/"
 
@@ -41,7 +47,7 @@ GITHUB_TREE: str = "https://github.com/Gerrrt/StonkSmith/tree/main/"
 def _load_script() -> Any:
     """Load the builder by path, since scripts/ is not an importable package."""
 
-    spec = importlib.util.spec_from_file_location("build_security_site", SCRIPT_FILE)
+    spec = importlib.util.spec_from_file_location("build_site", SCRIPT_FILE)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -84,7 +90,7 @@ def collect(path: Path) -> Collector:
     return collector
 
 
-class SecuritySite(unittest.TestCase):
+class Site(unittest.TestCase):
     """The site as built, read the way a browser would follow it."""
 
     @classmethod
@@ -103,6 +109,10 @@ class SecuritySite(unittest.TestCase):
 
     def test_the_build_wrote_every_page(self) -> None:
         self.assertEqual(len(self.pages), len(self.script.PAGES))
+        self.assertEqual(
+            len(self.written),
+            len(self.script.PAGES) + len(self.script.ASSETS) + 1,  # style.css
+        )
         self.assertTrue((self.out / "index.html").is_file())
 
     def test_every_relative_link_lands_on_a_built_page_and_heading(self) -> None:
@@ -172,31 +182,59 @@ class SecuritySite(unittest.TestCase):
                         f"{target} is on the site, so the link should stay there",
                     )
 
-    def test_every_ctf_walkthrough_is_published(self) -> None:
-        walkthroughs: list[Path] = sorted(
-            (REPO / "docs" / "ctf-walkthroughs").glob("*.md")
-        )
-        self.assertGreater(len(walkthroughs), 1, "the walkthroughs have moved")
+    def test_every_stonksmithdb_command_is_on_the_commands_page(self) -> None:
+        from stonksmith.etc import stonksmithdb
 
-        sources: set[str] = {page.source for page in self.script.PAGES}
+        # The shell's own banner lists the top-level commands; the two sets
+        # name the ones that run without setup. Between them, every command.
+        listed: set[str] = {
+            line.split()[0]
+            for line in stonksmithdb.StonkSmithDBMenu.intro.splitlines()
+            if line.startswith("    ")
+        }
+        navigation: set[str] = {"broker", "workspace", "help", "exit"}
+        commands: set[str] = (
+            listed | stonksmithdb.READ_ONLY_COMMANDS | stonksmithdb.STATE_ONLY_COMMANDS
+        ) - navigation
+        self.assertGreater(len(commands), 10, "the banner has changed shape")
 
-        for path in walkthroughs:
-            with self.subTest(walkthrough=path.name):
-                self.assertIn(path.relative_to(REPO).as_posix(), sources)
+        page: str = (REPO / "docs" / "site" / "commands.md").read_text(encoding="utf-8")
 
-    def test_the_xss_walkthroughs_payloads_render_as_text(self) -> None:
-        page: Path = self.out / "ctf" / "04-xss.html"
-        found: Collector = self.pages[page]
-        text: str = page.read_text(encoding="utf-8").replace("&#39;", "'")
+        for command in sorted(commands):
+            with self.subTest(command=command):
+                self.assertIn(f"`stonksmithdb {command}", page)
 
-        self.assertIn("onerror=alert(document.cookie)", text)
-        self.assertNotIn("img", found.tags)
-        self.assertNotIn("script", found.tags)
+    def test_every_config_section_and_option_is_on_the_configuration_page(
+        self,
+    ) -> None:
+        conf: Path = REPO / "src" / "stonksmith" / "etc" / "stonksmith.conf"
+        shipped = configparser.ConfigParser(interpolation=None)
+        shipped.read(conf)
+        self.assertGreater(len(shipped.sections()), 10, "the config has moved")
+
+        page: Path = self.out / "configuration.html"
+        markdown: str = self.script.config_markdown(conf.read_text(encoding="utf-8"))
+        blocks: list[str] = re.findall(r"```ini\n(.*?)\n```", markdown, re.DOTALL)
+
+        # The first block is the page's own example; each one after it is a
+        # section, and must parse to exactly that section's options -- one cut
+        # a line early hands an option to the next section without losing it.
+        cut = configparser.ConfigParser(interpolation=None)
+        for block in blocks[1:]:
+            cut.read_string(block)
+
+        for section in shipped.sections():
+            with self.subTest(section=section):
+                self.assertIn(section.lower(), self.pages[page].ids)
+                self.assertTrue(cut.has_section(section))
+                self.assertEqual(dict(cut.items(section)), dict(shipped.items(section)))
+
+        self.assertEqual(len(blocks) - 1, len(shipped.sections()))
 
     def test_raw_html_in_prose_is_escaped_not_rendered(self) -> None:
-        # The walkthrough keeps its payloads in code spans today, so the page
-        # above would pass with HTML passthrough on. This is the case it is
-        # guarding: the same payload written as prose.
+        # Nothing on the site quotes markup outside a code span today, so no
+        # built page would show this. It is the case being guarded: a payload
+        # written as prose.
         prose: str = "An alias of <img src=x onerror=alert(1)> renders.\n"
         rendered: str = self.script.renderer().render(prose)
 
@@ -208,7 +246,7 @@ class SecuritySite(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn("scripts/build_security_site.py", workflow)
+        self.assertIn("scripts/build_site.py", workflow)
 
 
 if __name__ == "__main__":

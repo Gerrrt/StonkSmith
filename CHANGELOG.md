@@ -11,12 +11,22 @@ the two disagree.
 
 ### Added
 
-- **The security work has one address.** The threat model, both assessment
-  reports, the case study, the CTF walkthroughs and `SECURITY.md` are published
-  to GitHub Pages by `.github/workflows/pages.yml`, rendered from the same
-  markdown by `scripts/build_security_site.py`, with a landing page in
-  [`docs/security-portfolio.md`](docs/security-portfolio.md). Nothing ships in
-  the package; this is the repository's site, not the tool's.
+- **StonkSmith has a user guide on GitHub Pages.** Install, a quickstart, a
+  page per command and a configuration reference, published by
+  `.github/workflows/pages.yml` and rendered by `scripts/build_site.py`. The
+  command pages are the chapters in `docs/` that already explain each command,
+  and the configuration reference is cut from the default config the package
+  ships, so neither can drift from what it describes. The four pages written
+  for the site are in [`docs/site/`](docs/site/index.md), and a test fails if
+  a `stonksmithdb` command is missing from the commands page.
+- **The security write-ups convert into portfolio posts.**
+  `scripts/build_portfolio_bundle.py` turns the threat model, both assessment
+  reports, the case study, the CTF walkthroughs and the lab's detection
+  write-up into draft blog posts for an Astro site, with links between them
+  rewritten to `/blog/` addresses and every other link sent to GitHub. It
+  refuses raw HTML and anything the portfolio's content guard would refuse.
+  The site links to the security material through its one Security page.
+  Nothing ships in the package for either.
 
 ## [2.1.0] - 2026-12-12
 
