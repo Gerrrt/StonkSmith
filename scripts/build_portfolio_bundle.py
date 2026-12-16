@@ -1,8 +1,8 @@
 """Write the security write-ups as blog posts for the author's portfolio site.
 
 The user guide on GitHub Pages is for someone who wants to run StonkSmith. The
-threat model, the two assessment reports, the case study, the CTF walkthroughs
-and the lab's detection write-up are for someone deciding whether to hire the
+threat model, the two assessment reports, the CTF walkthroughs and the lab's
+detection write-up are for someone deciding whether to hire the
 person who wrote it, and they belong where that reader already is: the
 portfolio, an Astro site whose posts are markdown files in
 ``src/content/blog/``. This writes them in that shape.
@@ -71,13 +71,6 @@ class Post:
 
 #: Every post in the bundle, in reading order.
 POSTS: tuple[Post, ...] = (
-    Post(
-        "docs/security-case-study.md",
-        "stonksmith-case-study",
-        "The long form of attacking my own portfolio tracker: why it is a "
-        "target, what two assessments found, and what I would tell a client.",
-        ("appsec", "pentest", "threat-modeling", "stonksmith"),
-    ),
     Post(
         "docs/threat-model.md",
         "stonksmith-threat-model",
@@ -152,6 +145,23 @@ POSTS: tuple[Post, ...] = (
         "miss.",
         ("detection-engineering", "sigma", "purple-team", "stonksmith"),
     ),
+)
+
+#: Write-ups the portfolio already covers with a post of its own, and that
+#: post's slug. They are not converted; a link to one goes to the post instead.
+#: The case study is the long form of "Pentesting my own finance app", which
+#: has been live since 2026-12-09 in the author's own voice, and its address
+#: may already be shared -- a second post telling the same story would split
+#: the readers between them.
+EXISTING: dict[str, str] = {
+    "docs/security-case-study.md": "pentesting-my-own-finance-app",
+}
+
+#: The line every post opens with, so a reader who lands on one deep page
+#: from a search can find the overview the series hangs off.
+SERIES = (
+    "*Part of the StonkSmith security write-ups. "
+    "[Pentesting my own finance app](/blog/{overview}) is the overview.*\n"
 )
 
 #: The shapes the portfolio's content guard (scripts/lib/rules.mjs) refuses
@@ -352,7 +362,8 @@ def convert(post: Post, slugs: dict[str, str]) -> str:
         "draft: true\n"
         "---\n"
     )
-    result: str = front + rewrite_links(body, post, slugs)
+    series: str = SERIES.format(overview=EXISTING["docs/security-case-study.md"])
+    result: str = front + "\n" + series + rewrite_links(body, post, slugs)
     check(result, post)
 
     return result
@@ -377,10 +388,10 @@ drafts too.
 | --- | --- |
 {rows}
 
-Links between these posts point at their `/blog/` addresses; every other link
-points at the file on GitHub. The case study overlaps the existing post
-*Pentesting my own finance app*; it is the long form, so publish one and link
-the other, or skip it.
+Links between these posts point at their `/blog/` addresses, and a link to
+the StonkSmith case study points at the post you already have,
+`/blog/pentesting-my-own-finance-app`, which is the overview the rest of these
+hang off. Every other link points at the file on GitHub.
 """
 
 
@@ -393,7 +404,10 @@ def build(out: Path) -> list[Path]:
     :rtype: list[Path]
     """
 
-    slugs: dict[str, str] = {post.source: post.slug for post in POSTS}
+    slugs: dict[str, str] = {
+        **EXISTING,
+        **{post.source: post.slug for post in POSTS},
+    }
     posts: dict[Path, str] = {
         out / BLOG / f"{post.slug}.md": convert(post, slugs) for post in POSTS
     }
