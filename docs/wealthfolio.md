@@ -192,6 +192,49 @@ StonkSmith has for it, each morning:
    is why this is a mapping. The split is on the last `=`, as for
    `[ACCOUNTS] aliases`.
 
+### A self-hosted Wealthfolio
+
+Wealthfolio also runs as a web server, in Docker on a home lab for example. That
+server serves the same MCP tools at `/mcp`, but writes no `mcp.lock`, so the push
+cannot find it by itself. Name it instead:
+
+```ini
+[WEALTHFOLIO]
+url = https://wealthfolio.example.lan
+ca_file = ~/.stonksmith/lab-ca.pem
+accounts =
+    TSP / Thrift Savings Plan = TSP
+```
+
+- **Turn its MCP endpoint on.** Start the server with `WF_MCP_ENABLED=true`.
+  Wealthfolio refuses that on a network address unless its password is set
+  (`WF_AUTH_PASSWORD_HASH`), so the token page cannot be reached signed out. If
+  the web UI says *AI agent access is off on this server*, this is the setting.
+  `WF_MCP_ALLOWED_HOSTS` set to the server's name pins the `Host` it answers to,
+  and is worth setting. Behind a reverse proxy, nothing else is needed: `/mcp` is
+  on the same origin as the web app.
+- **Create the token in the web UI**, under Settings, *AI agent access*, with the
+  scopes in step 3 above, and store it with `--set-token` as before. One token is
+  kept, so a machine pushes to the server or to the desktop app, not both.
+- **`url` must be https.** Plain http is accepted only to `127.0.0.1` or `[::1]`,
+  where it never leaves the machine; not `localhost`, which is a name. A URL with a
+  user, a query or a fragment is refused. `/mcp` is added when the URL does not
+  already end in it.
+- **`ca_file` is for a private CA**, such as a home lab's own. Python does not read
+  the macOS keychain, so a CA trusted there is not trusted here. Download the CA's
+  root certificate, check its fingerprint against the CA's own copy, and name the
+  file. When it is set, it is the only CA the server is verified against.
+- **A server that cannot be reached fails the run**, unlike a closed desktop app,
+  because a server is meant to be up. So does one with its MCP endpoint off, or a
+  certificate that does not verify, which the printout says, naming `ca_file`. A
+  laptop away from home fails for the same reason, and it should: the dashboard
+  did not move that night.
+- **A `url` that is refused stops the push.** It does not fall back to the desktop
+  app.
+
+`tests/test_wealthfolio_push_reaches_a_server_only_over_https.py` checks these
+claims.
+
 ### What it saves, and what it will not
 
 - **A snapshot replaces that date's holdings in Wealthfolio**, and a position left
@@ -253,7 +296,9 @@ token. So:
   redirect, so the request cannot leave the machine.
 
 If any of these fails, the push reports that Wealthfolio is not running and sends
-nothing. `tests/test_wealthfolio_push_saves_only_what_it_can_name.py` checks each
+nothing. None of this applies to a server named by `[WEALTHFOLIO] url`: the URL is
+where the token goes, and TLS is what proves the server is that name, as
+[*A self-hosted Wealthfolio*](#a-self-hosted-wealthfolio) says. `tests/test_wealthfolio_push_saves_only_what_it_can_name.py` checks each
 claim in this section against a fake Wealthfolio built from the tools' published
 schemas. It has not been run against a live Wealthfolio from this repository's CI.
 

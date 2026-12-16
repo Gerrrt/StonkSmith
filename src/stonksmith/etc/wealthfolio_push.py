@@ -44,6 +44,16 @@ not running, and the push is skipped without the token leaving the keyring.
 The HTTP client ignores proxy settings from the environment, so the request
 cannot be routed off the machine either.
 
+**Or a server, named once.** Wealthfolio also runs as a self-hosted web server,
+which serves the same MCP tools at ``/mcp`` when it is started with
+``WF_MCP_ENABLED=true``. ``[WEALTHFOLIO] url`` names one, and then no lock file
+is read: the URL is the operator's statement of where Wealthfolio is, made once
+in a file only they can write. It must be https, so the token goes only to a
+server that proves it is that name, or plain http to 127.0.0.1. A server whose
+certificate comes from a private CA is verified against ``[WEALTHFOLIO]
+ca_file`` and nothing else. A server is meant to be up, so one that cannot be
+reached fails the run, where a closed desktop app does not.
+
 **Nothing is guessed.** A snapshot replaces whatever Wealthfolio holds on its
 date, and a position left out of it is a position sold. So an account is pushed
 only when every symbol in it already names one asset in that account's stored
@@ -61,6 +71,7 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import stat
 import sys
 from dataclasses import dataclass
@@ -81,6 +92,7 @@ from stonksmith.etc.wealthfolio import CASH_SYMBOL, is_ticker
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from stonksmith.etc.config import WealthfolioServer
     from stonksmith.etc.wealthfolio import AccountExport, Export
 
 #: Wealthfolio's Tauri identifier, which names its app data directory.
@@ -244,22 +256,21 @@ class _NoRefresh:
         return None
 
 
-class LocalClient(McpClient):
+class TokenClient(McpClient):
     """
-    ``McpClient``, speaking to a server on this machine with a fixed token.
+    ``McpClient``, speaking to one Wealthfolio with a fixed token.
 
-    The parent requires HTTPS, which is right for a server across a network
-    and impossible here, where the traffic never leaves the loopback
-    interface. The endpoint is built from a port and nothing else, so it can
-    only ever be ``127.0.0.1``. A Personal Access Token is not renewed: a 401
-    means the operator revoked it or it expired, and the only fix is a new one.
+    A Personal Access Token is not renewed: a 401 means the operator revoked
+    it or it expired, and the only fix is a new one.
     """
 
-    def __init__(self, http: httpx.Client, port: int, token: str) -> None:
-        # Not super().__init__(): that refuses http://, deliberately. Every
-        # attribute it sets is set here instead.
+    def __init__(self, http: httpx.Client, resource: str, token: str) -> None:
+        # Not super().__init__(): that refuses http://, deliberately, and the
+        # desktop app is only ever plain http on loopback. Every attribute it
+        # sets is set here instead. The resource is checked by whoever builds
+        # it: LocalClient from a port, get_wealthfolio_server from the config.
         self.http = http
-        self.resource = f"http://127.0.0.1:{port}/mcp"
+        self.resource = resource
         self.store = _NoRefresh()
         self.client_name = "StonkSmith"
         self.clock = lambda: 0.0
@@ -274,6 +285,22 @@ class LocalClient(McpClient):
 
     def refresh(self) -> None:
         raise SignInRequired(f"Wealthfolio refused the token; {SETUP_HINT}")
+
+
+class LocalClient(TokenClient):
+    """
+    The desktop app's server, on this machine.
+
+    The parent requires HTTPS, which is right for a server across a network
+    and impossible here, where the traffic never leaves the loopback
+    interface. The endpoint is built from a port and nothing else, so it can
+    only ever be ``127.0.0.1``.
+    """
+
+    def __init__(self, http: httpx.Client, port: int, token: str) -> None:
+        super().__init__(
+            http=http, resource=f"http://127.0.0.1:{port}/mcp", token=token
+        )
 
 
 def local_http() -> httpx.Client:
@@ -292,6 +319,34 @@ def local_http() -> httpx.Client:
         timeout=TIMEOUT,
         trust_env=False,
         follow_redirects=False,
+        headers={"MCP-Protocol-Version": PROTOCOL_VERSION},
+    )
+
+
+def server_http(server: WealthfolioServer) -> httpx.Client:
+    """
+    An HTTP client for a Wealthfolio server, holding it to its certificate.
+
+    Built as ``local_http`` is, for its reasons: proxy settings from the
+    environment are ignored and no redirect is followed, so the token goes to
+    the configured URL and nowhere else. With ``ca_file`` set, that file is the
+    only CA trusted, so a private CA is not added to the public ones and the
+    public ones cannot vouch for the lab's server.
+    :param server: The server
+    :return: The client
+    :rtype: httpx.Client
+    """
+
+    verify: ssl.SSLContext | bool = True
+
+    if server.ca_file is not None:
+        verify = ssl.create_default_context(cafile=str(server.ca_file))
+
+    return httpx.Client(
+        timeout=TIMEOUT,
+        trust_env=False,
+        follow_redirects=False,
+        verify=verify,
         headers={"MCP-Protocol-Version": PROTOCOL_VERSION},
     )
 
@@ -879,22 +934,25 @@ def run_push(
     mapping: dict[str, str],
     token: str | None,
     lock: Path,
-    http_factory: Callable[[], httpx.Client] = local_http,
+    http_factory: Callable[[], httpx.Client] | None = None,
     alive: Callable[[int], bool] = _alive_and_ours,
+    server: WealthfolioServer | None = None,
 ) -> tuple[list[str], bool]:
     """
     Find Wealthfolio, and push to it if it is there.
 
-    Wealthfolio not running is reported and is not a failure: it is a desktop
-    app, closed on most nights it is not being looked at, and the files are
-    written either way. A missing or refused token is a failure, because the
+    The desktop app not running is reported and is not a failure: it is closed
+    on most nights it is not being looked at, and the files are written either
+    way. A server that cannot be reached is a failure, because a server is
+    meant to be up. A missing or refused token is a failure, because the
     operator asked for this by naming accounts and it can never work as set up.
     :param export: The export, already built and written
     :param mapping: StonkSmith label to Wealthfolio account name
     :param token: The Personal Access Token, or None
-    :param lock: Wealthfolio's lock file
-    :param http_factory: Builds the HTTP client
+    :param lock: The desktop app's lock file, unread when there is a server
+    :param http_factory: Builds the HTTP client, for tests
     :param alive: Whether a pid is running as this user
+    :param server: The configured server, or None for the desktop app
     :return: (lines to print; whether the run should exit non-zero)
     :rtype: tuple[list[str], bool]
     """
@@ -910,13 +968,22 @@ def run_push(
     if not token:
         return [f"[-] No Wealthfolio token is stored; {SETUP_HINT}"], True
 
+    if server is not None:
+        return push_to_server(
+            export=export,
+            mapping=mapping,
+            token=token,
+            server=server,
+            http_factory=http_factory or (lambda: server_http(server)),
+        )
+
     try:
         port: int = read_port(lock=lock, alive=alive)
 
     except NotRunning as e:
         return [f"[*] Not pushed: {e}. The files above are current."], False
 
-    with http_factory() as http:
+    with (http_factory or local_http)() as http:
         try:
             health: httpx.Response = http.get(f"http://127.0.0.1:{port}/health")
             alive_server: bool = (
@@ -943,6 +1010,84 @@ def run_push(
                 mapping=mapping,
                 client=LocalClient(http=http, port=port, token=token),
             )
+
+        except SignInRequired as e:
+            return [*lines, f"[-] {e}"], True
+
+        except (McpError, httpx.HTTPError) as e:
+            return [*lines, f"[-] Wealthfolio's MCP server failed: {e}"], True
+
+    return [*lines, *pushed], failed
+
+
+def _unreachable(e: httpx.HTTPError) -> str:
+    """Why a server could not be reached, with the fix when it is the CA."""
+
+    if "CERTIFICATE_VERIFY_FAILED" in str(e):
+        return (
+            "its certificate did not verify; if it comes from a private CA, "
+            "set [WEALTHFOLIO] ca_file to that CA's certificate"
+        )
+
+    return f"{type(e).__name__}: {e}"
+
+
+def push_to_server(
+    export: Export,
+    mapping: dict[str, str],
+    token: str,
+    server: WealthfolioServer,
+    http_factory: Callable[[], httpx.Client],
+) -> tuple[list[str], bool]:
+    """
+    Push to a self-hosted Wealthfolio named by ``[WEALTHFOLIO] url``.
+
+    The session is opened before any account is read, so a server that is
+    down, or up with its MCP endpoint off, is one line rather than the same
+    failure once per account.
+    :param export: The export, already built and written
+    :param mapping: StonkSmith label to Wealthfolio account name
+    :param token: The Personal Access Token
+    :param server: The server
+    :param http_factory: Builds the HTTP client
+    :return: (lines to print; whether the run should exit non-zero)
+    :rtype: tuple[list[str], bool]
+    """
+
+    lines: list[str] = [f"[*] Pushing to Wealthfolio at {server.endpoint}"]
+
+    with http_factory() as http:
+        client: TokenClient = TokenClient(
+            http=http, resource=server.endpoint, token=token
+        )
+
+        try:
+            client.initialize()
+
+        except SignInRequired as e:
+            return [*lines, f"[-] {e}"], True
+
+        except McpError as e:
+            return [
+                *lines,
+                (
+                    f"[-] Not pushed: {e} Is WF_MCP_ENABLED=true on the server, "
+                    "and does WF_MCP_ALLOWED_HOSTS, if set, name it? The files "
+                    "above are current."
+                ),
+            ], True
+
+        except httpx.HTTPError as e:
+            return [
+                *lines,
+                (
+                    f"[-] Not pushed: could not reach it, {_unreachable(e)}. "
+                    "The files above are current."
+                ),
+            ], True
+
+        try:
+            pushed, failed = push(export=export, mapping=mapping, client=client)
 
         except SignInRequired as e:
             return [*lines, f"[-] {e}"], True

@@ -11,6 +11,7 @@ import ast
 import configparser
 import datetime as dt
 import math
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -341,6 +342,96 @@ def get_wealthfolio_accounts() -> tuple[dict[str, str], list[str]]:
         mapping[label.strip()] = name.strip()
 
     return mapping, refused
+
+
+#: The only hosts ``[WEALTHFOLIO] url`` may name over plain http: traffic to
+#: them never leaves the machine. Literal addresses, not ``localhost``, which
+#: is a name and resolves however the resolver is told to.
+WEALTHFOLIO_LOOPBACK: frozenset[str] = frozenset({"127.0.0.1", "::1"})
+
+
+@dataclass(frozen=True, slots=True)
+class WealthfolioServer:
+    """A Wealthfolio server ``wealthfolio --push`` reaches by URL."""
+
+    #: The MCP endpoint, ending in ``/mcp``.
+    endpoint: str
+
+    #: The CA certificate to verify it against, or None for the public roots.
+    ca_file: Path | None
+
+
+def get_wealthfolio_server() -> tuple[WealthfolioServer | None, list[str]]:
+    """
+    The Wealthfolio server ``wealthfolio --push`` saves into, when it is one.
+
+    ``[WEALTHFOLIO] url`` names a self-hosted Wealthfolio, such as
+    ``https://wealthfolio.example.lan``. Left empty, the push looks for the
+    desktop app on this machine instead, as it always has.
+
+    The request carries a bearer token, so the URL must be https. Plain http is
+    accepted only to 127.0.0.1 or [::1], where it never leaves the machine. A
+    URL with a user, a query or a fragment is refused rather than trimmed.
+    ``/mcp`` is added when the URL does not already end in it.
+
+    ``[WEALTHFOLIO] ca_file`` is for a server whose certificate comes from a
+    private CA, such as a home lab's. When it is set, that file is the only CA
+    the server is verified against.
+    :return: (the server, or None for the desktop app; what was refused)
+    :rtype: tuple[WealthfolioServer | None, list[str]]
+    """
+
+    config: configparser.ConfigParser = get_config()
+    raw: str = config.get(section="WEALTHFOLIO", option="url", fallback="").strip()
+    ca: str = config.get(section="WEALTHFOLIO", option="ca_file", fallback="").strip()
+
+    if not raw:
+        if ca:
+            return None, ["ca_file is set but url is not, so it is not used"]
+
+        return None, []
+
+    try:
+        parts: urllib.parse.SplitResult = urllib.parse.urlsplit(raw)
+        host: str = parts.hostname or ""
+        _ = parts.port
+
+    except ValueError:
+        return None, [f"url {raw!r} is not a URL"]
+
+    if parts.scheme not in ("https", "http") or not host:
+        return None, [f"url {raw!r} is not an https URL"]
+
+    if parts.scheme == "http" and host not in WEALTHFOLIO_LOOPBACK:
+        return None, [
+            (
+                f"url {raw!r} would send the token in clear; use https, or "
+                "http only to 127.0.0.1"
+            )
+        ]
+
+    if parts.username is not None or parts.password is not None:
+        return None, ["url must not carry a user or password"]
+
+    if parts.query or parts.fragment:
+        return None, [f"url {raw!r} must not carry a query or a fragment"]
+
+    path: str = parts.path.rstrip("/")
+
+    if not path.endswith("/mcp"):
+        path += "/mcp"
+
+    ca_file: Path | None = None
+
+    if ca:
+        ca_file = Path(ca).expanduser()
+
+        if not ca_file.is_file():
+            return None, [f"ca_file {ca!r} is not a file"]
+
+    endpoint: str = urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+    return WealthfolioServer(endpoint=endpoint, ca_file=ca_file), []
 
 
 def get_snaptrade_excluded_accounts() -> list[str]:

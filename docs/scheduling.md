@@ -397,7 +397,10 @@ as TSP's, get tonight's price from StonkSmith in the same step.
 - **Wealthfolio closed is not a failure.** It is a desktop app, so on most nights
   the push finds no server, says so, and exits `0`. The files are written
   regardless. Turn on *Start automatically* under Settings, AI agent access, and
-  leave the app open if you want every night pushed.
+  leave the app open if you want every night pushed. A self-hosted Wealthfolio
+  named by `[WEALTHFOLIO] url` is the opposite: it is meant to be up, so not
+  reaching it exits `1`
+  ([*A self-hosted Wealthfolio*](wealthfolio.md#a-self-hosted-wealthfolio)).
 - **It reads a token from the keychain**, so on macOS it belongs in the
   LaunchAgent, for the same reason as SnapTrade's consumer key: under cron the
   keychain is not visible, the token comes back empty, and the step fails every
