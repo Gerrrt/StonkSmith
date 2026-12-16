@@ -11,6 +11,16 @@ the two disagree.
 
 ### Added
 
+- **`wealthfolio --push` reaches a self-hosted Wealthfolio.** The push could
+  only find the desktop app, by the lock file it writes on this machine, so a
+  Wealthfolio run as a web server was out of reach. `[WEALTHFOLIO] url` now
+  names one, and `[WEALTHFOLIO] ca_file` the private CA its certificate comes
+  from, which is then the only CA trusted. The URL must be https, or plain
+  http to 127.0.0.1; a refused URL stops the push rather than falling back to
+  the desktop app; and a server that cannot be reached, or has its MCP
+  endpoint off, fails the run in one line. The server needs
+  `WF_MCP_ENABLED=true`. See
+  [*A self-hosted Wealthfolio*](docs/wealthfolio.md#a-self-hosted-wealthfolio).
 - **StonkSmith has a user guide on GitHub Pages.** Install, a quickstart, a
   page per command and a configuration reference, published by
   `.github/workflows/pages.yml` and rendered by `scripts/build_site.py`. The

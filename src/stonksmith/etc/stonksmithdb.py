@@ -561,7 +561,10 @@ class StonkSmithDBMenu(cmd.Cmd):
             print(text)
 
         if pushing:
-            from stonksmith.etc.config import get_wealthfolio_accounts
+            from stonksmith.etc.config import (
+                get_wealthfolio_accounts,
+                get_wealthfolio_server,
+            )
             from stonksmith.etc.secrets import get_secret, keyring_key
             from stonksmith.etc.wealthfolio_push import (
                 LOCK_FILE_NAME,
@@ -575,19 +578,31 @@ class StonkSmithDBMenu(cmd.Cmd):
             for text in refused:
                 print(f"[-] [WEALTHFOLIO] accounts: {text}")
 
-            pushed, push_failed = run_push(
-                export=export,
-                mapping=mapping,
-                token=get_secret(
-                    keyring_key(broker="wealthfolio", username=TOKEN_ACCOUNT)
-                ),
-                lock=app_data_dir() / LOCK_FILE_NAME,
-            )
+            server, unusable = get_wealthfolio_server()
+
+            for text in unusable:
+                print(f"[-] [WEALTHFOLIO] {text}")
+
+            if unusable and server is None and mapping:
+                # Not the desktop app instead: a URL the operator wrote and got
+                # wrong is not a request to push somewhere else.
+                pushed, push_failed = ["[-] Not pushed until that is fixed"], True
+
+            else:
+                pushed, push_failed = run_push(
+                    export=export,
+                    mapping=mapping,
+                    token=get_secret(
+                        keyring_key(broker="wealthfolio", username=TOKEN_ACCOUNT)
+                    ),
+                    lock=app_data_dir() / LOCK_FILE_NAME,
+                    server=server,
+                )
 
             for text in pushed:
                 print(text)
 
-            failed = failed or push_failed or bool(refused)
+            failed = failed or push_failed or bool(refused) or bool(unusable)
 
         if failed:
             self.failed = True
