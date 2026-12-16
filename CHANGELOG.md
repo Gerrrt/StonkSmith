@@ -21,9 +21,11 @@ the two disagree.
   a `stonksmithdb` command is missing from the commands page.
 - **The security write-ups convert into portfolio posts.**
   `scripts/build_portfolio_bundle.py` turns the threat model, both assessment
-  reports, the case study, the CTF walkthroughs and the lab's detection
-  write-up into draft blog posts for an Astro site, with links between them
-  rewritten to `/blog/` addresses and every other link sent to GitHub. It
+  reports, the CTF walkthroughs and the lab's detection write-up into draft
+  blog posts for an Astro site, with links between them rewritten to `/blog/`
+  addresses and every other link sent to GitHub. The case study is not
+  converted: the portfolio already tells that story in its own post, and a
+  link to the case study goes there. It
   refuses raw HTML and anything the portfolio's content guard would refuse.
   The site links to the security material through its one Security page.
   Nothing ships in the package for either.

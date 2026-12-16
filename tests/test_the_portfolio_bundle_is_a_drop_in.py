@@ -21,6 +21,8 @@ an email address. Each of those is held here, before the copy:
   span would run on the portfolio.
 - Every CTF walkthrough is in the bundle, so a sixth cannot be written and
   left off.
+- A write-up the portfolio already has a post for is not converted, so the
+  bundle cannot overwrite a live post; links to it go to that post.
 """
 
 import importlib.util
@@ -148,6 +150,14 @@ class PortfolioBundle(unittest.TestCase):
                 checked += 1
 
                 with self.subTest(post=name, target=target):
+                    existing: set[str] = set(self.bundle.EXISTING.values())
+
+                    if post in existing:
+                        # A post already on the portfolio: its headings are not
+                        # in hand to check, so a fragment into it is refused.
+                        self.assertFalse(fragment, "no headings to check against")
+                        continue
+
                     self.assertIn(post, self.posts)
 
                     if fragment:
@@ -181,6 +191,18 @@ class PortfolioBundle(unittest.TestCase):
                     checked += 1
 
         self.assertGreater(checked, 0, "no GitHub links found to check")
+
+    def test_a_write_up_the_portfolio_already_covers_links_to_its_post(self) -> None:
+        sources: set[str] = {post.source for post in self.bundle.POSTS}
+        self.assertTrue(self.bundle.EXISTING)
+
+        for source, slug in self.bundle.EXISTING.items():
+            with self.subTest(source=source):
+                self.assertNotIn(source, sources, "converted twice")
+                self.assertNotIn(slug, self.posts, "would overwrite the live post")
+                for name, text in self.posts.items():
+                    with self.subTest(post=name):
+                        self.assertIn(f"](/blog/{slug})", text)
 
     def test_every_ctf_walkthrough_is_in_the_bundle(self) -> None:
         walkthroughs: list[Path] = sorted(
