@@ -1,29 +1,31 @@
-"""Render the security write-ups into a small static site for GitHub Pages.
+"""Render the user guide into a small static site for GitHub Pages.
 
-The threat model, both assessment reports, the case study, the CTF walkthroughs
-and SECURITY.md already read well on GitHub. What GitHub does not give them is
-one address a reader can be sent to, with the pieces in order and nothing else
-of the repository around them. This builds that, and .github/workflows/pages.yml
-publishes it.
+The site is for someone who wants to *use* StonkSmith: install it, run it for
+the first time, look up a command, look up a config option. The deep security
+material -- the threat model, the assessment reports, the CTF walkthroughs --
+stays in the repository and is written up for the author's portfolio by
+scripts/build_portfolio_bundle.py; the site points at it through the one
+Security page.
 
-    uv run python scripts/build_security_site.py _site
+    uv run python scripts/build_site.py _site
 
-The markdown stays the source. Nothing here is written by hand except the page
-frame, so a fix to a report reaches the site on the next push to main.
+The markdown stays the source. The four short pages under docs/site/ are the
+only text written for the site, every command page is the chapter in docs/
+that already explains that command, and the configuration reference is cut
+from the default config the package ships, so neither can drift from what
+they describe.
 
 Three things the renderer has to get right, and which tests/
-test_the_security_site_links_only_to_what_exists.py holds:
+test_the_site_links_only_to_what_exists.py holds:
 
-- **Links.** The documents link to each other as ``pentest-report.md`` and out
-  to ``../../tests/...`` and ``../src/...``. A link to another page on the site
+- **Links.** The documents link to each other as ``brokers.md`` and out to
+  ``../tests/...`` and ``../src/...``. A link to another page on the site
   becomes that page's ``.html``; a link to anything else becomes the same file
-  on GitHub, so a reader can still follow a report to the test that proves it.
+  on GitHub, so a reader can still follow a chapter to the code behind it.
 - **Fragments.** Headings get the id GitHub would give them, so a link into
-  ``#ss-03-csv-formula-injection-in-export`` lands on the same heading here as
-  it does there.
-- **Raw HTML is text.** The XSS walkthrough quotes its payloads. Rendered with
-  HTML passthrough on, a payload outside a code span would run on the page
-  that explains it. markdown-it's ``html`` option is off, so they are escaped.
+  ``#the-daily-dashboard`` lands on the same heading here as it does there.
+- **Raw HTML is text.** A chapter that quotes markup in prose must not have it
+  run on the page. markdown-it's ``html`` option is off, so it is escaped.
 
 markdown-it-py and Pygments come from uv.lock, through rich; nothing is added
 to install this.
@@ -54,32 +56,75 @@ BRANCH = "main"
 
 @dataclass(frozen=True)
 class Page:
-    """One markdown file in the repository and the address it is served at."""
+    """One file in the repository and the address it is served at."""
 
     source: str
     target: str
     nav: str | None = None
+    #: Set for the shipped config, which is not markdown and is cut into one
+    #: section per option group by :func:`config_markdown`.
+    config: bool = False
 
 
 #: Every page on the site, in navigation order. ``source`` is relative to the
-#: repository root and ``target`` to the site root.
+#: repository root and ``target`` to the site root. A page with no ``nav`` is
+#: reached from another page's links rather than from the top bar.
 PAGES: tuple[Page, ...] = (
-    Page("docs/security-portfolio.md", "index.html", "Home"),
-    Page("docs/security-case-study.md", "case-study.html", "Case study"),
-    Page("docs/threat-model.md", "threat-model.html", "Threat model"),
-    Page("docs/pentest-report.md", "pentest-report.html", "Pentest report"),
-    Page("docs/fuzzing-and-sast.md", "fuzzing-and-sast.html", "Fuzzing & SAST"),
-    Page("docs/ctf-walkthroughs/README.md", "ctf/index.html", "CTF walkthroughs"),
-    Page("docs/ctf-walkthroughs/01-vault-search-sqli.md", "ctf/01-sqli.html"),
-    Page("docs/ctf-walkthroughs/02-audit-trail-csv-injection.md", "ctf/02-csv.html"),
+    Page("docs/site/index.md", "index.html", "Home"),
+    Page("docs/site/install.md", "install.html", "Install"),
+    Page("docs/site/quickstart.md", "quickstart.html", "Quickstart"),
+    Page("docs/site/commands.md", "commands.html", "Commands"),
     Page(
-        "docs/ctf-walkthroughs/03-report-card-path-traversal.md",
-        "ctf/03-path-traversal.html",
+        "src/stonksmith/etc/stonksmith.conf",
+        "configuration.html",
+        "Configuration",
+        config=True,
     ),
-    Page("docs/ctf-walkthroughs/04-alias-attack-stored-xss.md", "ctf/04-xss.html"),
-    Page("docs/ctf-walkthroughs/05-neighbours-ledger-idor.md", "ctf/05-idor.html"),
-    Page("SECURITY.md", "security-policy.html", "Controls"),
+    Page("SECURITY.md", "security.html", "Security"),
+    # One page per command, each the chapter that already documents it.
+    Page("docs/brokers.md", "brokers.html"),
+    Page("docs/database.md", "database.html"),
+    Page("docs/sheet.md", "sheet.html"),
+    Page("docs/brief.md", "brief.html"),
+    Page("docs/audit.md", "audit.html"),
+    Page("docs/harvest.md", "harvest.html"),
+    Page("docs/retirement.md", "retirement.html"),
+    Page("docs/wealthfolio.md", "wealthfolio.html"),
+    Page("docs/backups.md", "backups.html"),
+    Page("docs/scheduling.md", "scheduling.html"),
 )
+
+#: Files the pages show rather than link to, copied to the same place under
+#: the site root. An image left on GitHub would be a link to an HTML page, not
+#: a picture.
+ASSETS: tuple[str, ...] = ("docs/images/brief-demo.png",)
+
+#: Where the configuration page's sections come from, and the first lines of
+#: the page above them.
+CONFIG_INTRO = """\
+# Configuration
+
+Every option StonkSmith reads lives in one file,
+`~/.stonksmith/stonksmith.conf`. The first `stonksmithdb` run writes it, as a
+copy of the default below, and makes it readable by you alone.
+
+This page *is* that default, one section at a time: every option and the
+comment that explains it, exactly as the package ships them. Edit your copy,
+not this one.
+
+Options that take a list take **one entry per line**, indented under a bare
+key. The key line itself carries nothing:
+
+```ini
+[SNAPTRADE]
+exclude_accounts =
+    Schwab / Beneficiary A 529 Plan
+```
+
+So `grep exclude_accounts` prints `exclude_accounts =` and stops, which reads
+as an empty setting when it is not. Open the file, or read the option through
+Python's `configparser`, to see what it holds.
+"""
 
 #: The same slug rule tests/test_doc_cross_references.py checks the markdown
 #: against, so a fragment that resolves on GitHub resolves here.
@@ -123,13 +168,67 @@ def rewrite(href: str, page: Page, sources: dict[str, Page]) -> str:
         posixpath.join(posixpath.dirname(page.source), path)
     )
 
+    here: str = posixpath.dirname(page.target) or "."
+
     if resolved in sources:
-        here: str = posixpath.dirname(page.target) or "."
         return posixpath.relpath(sources[resolved].target, here) + anchor
+
+    if resolved in ASSETS:
+        return posixpath.relpath(asset_target(resolved), here)
 
     kind: str = "tree" if (REPO / resolved).is_dir() else "blob"
 
     return f"{GITHUB}/{kind}/{BRANCH}/{resolved}{anchor}"
+
+
+def asset_target(source: str) -> str:
+    """
+    Where a copied asset lands, relative to the site root.
+
+    :param source: The asset's path in the repository
+    :return: Its path on the site: the same path, without the ``docs/``
+    :rtype: str
+    """
+
+    return source.removeprefix("docs/")
+
+
+def config_markdown(text: str) -> str:
+    """
+    Turn the shipped config into a page: one heading and one block a section.
+
+    Each section's comments sit *above* its ``[HEADER]`` in the file, so a
+    section is cut from the line after the previous section's last value to
+    its own last value, and the comments travel with the options they explain.
+
+    :param text: The default config, as the package ships it
+    :return: The configuration page's markdown
+    :rtype: str
+    """
+
+    lines: list[str] = text.splitlines()
+    headers: list[int] = [
+        index for index, line in enumerate(lines) if re.match(r"\[[A-Z]+\]$", line)
+    ]
+    parts: list[str] = [CONFIG_INTRO]
+    start: int = 0
+
+    for position, header in enumerate(headers):
+        following: int = (
+            headers[position + 1] if position + 1 < len(headers) else len(lines)
+        )
+        end: int = header + 1
+
+        # The last value line before the next section's comments begin.
+        for index in range(header + 1, following):
+            if lines[index].strip() and not lines[index].startswith("#"):
+                end = index + 1
+
+        block: str = "\n".join(lines[start:end]).strip("\n")
+        parts.append(f"## {lines[header]}\n\n```ini\n{block}\n```\n")
+        start = end
+
+    return "\n".join(parts)
 
 
 def highlighter(code: str, language: str, _attrs: Any) -> str:
@@ -177,7 +276,8 @@ def render(page: Page, sources: dict[str, Page]) -> tuple[str, str]:
     """
 
     md: MarkdownIt = renderer()
-    tokens = md.parse((REPO / page.source).read_text(encoding="utf-8"))
+    text: str = (REPO / page.source).read_text(encoding="utf-8")
+    tokens = md.parse(config_markdown(text) if page.config else text)
     title: str = page.nav or page.target
     seen: dict[str, int] = {}
 
@@ -202,6 +302,8 @@ def render(page: Page, sources: dict[str, Page]) -> tuple[str, str]:
                 child.attrSet(
                     "href", rewrite(str(child.attrGet("href")), page, sources)
                 )
+            elif child.type == "image":
+                child.attrSet("src", rewrite(str(child.attrGet("src")), page, sources))
 
     return title, md.renderer.render(tokens, md.options, {})
 
@@ -252,9 +354,10 @@ def frame(page: Page, title: str, body: str) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)} · StonkSmith security</title>
-<meta name="description" content="Threat model, penetration test, fuzzing and \
-CTF write-ups for StonkSmith, a self-hosted investment aggregator.">
+<title>{html.escape(title)} · StonkSmith</title>
+<meta name="description" content="How to install, run and configure \
+StonkSmith, a self-hosted tool that pulls every investment account into one \
+place.">
 <link rel="stylesheet" href="{html.escape(css)}">
 </head>
 <body>
@@ -329,6 +432,7 @@ th, td { border: 1px solid var(--line); padding: 0.4rem 0.75rem; }
 th { background: var(--panel); text-align: left; }
 /* A key-value table with no header row, which GitHub renders the same way. */
 thead:not(:has(th:not(:empty))) { display: none; }
+img { max-width: 100%; height: auto; }
 blockquote {
   margin: 0; padding: 0 1rem; color: var(--muted);
   border-left: 0.25rem solid var(--line);
@@ -358,6 +462,12 @@ def build(out: Path) -> list[Path]:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(frame(page, title, body), encoding="utf-8")
         written.append(target)
+
+    for asset in ASSETS:
+        copied: Path = out / asset_target(asset)
+        copied.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / asset, copied)
+        written.append(copied)
 
     light: str = HtmlFormatter(style="default").get_style_defs("pre code")
     dark: str = HtmlFormatter(style="github-dark").get_style_defs("pre code")
