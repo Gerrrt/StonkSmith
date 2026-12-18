@@ -446,6 +446,30 @@ Monarch meters connector use weekly, and three calls a night is far inside it.
 - **No transactions and no cost basis.** The connector's holdings carry
   neither, so `harvest` cannot see lots in a Monarch-read account.
 
+### When Monarch has only a market value
+
+Some connections, Ally Invest's among them, give Monarch the account's value
+and no positions. The positions are then whatever was typed into Monarch by
+hand, and they fall behind with every purchase while the balance stays right.
+For an account that holds one fund and no cash, name it a second time:
+
+```ini
+[MONARCH]
+accounts =
+    Ally | Example Brokerage
+shares_from_balance =
+    Ally | Example Brokerage
+```
+
+Its shares are then Monarch's balance over the fund's price, rounded to three
+places, and its value is the balance. Monarch's price and balance are read in
+the same run, so the count follows the account with no editing in Monarch.
+
+It only works where one number can only mean one thing. An account with two
+positions, a cash line beside the fund, or no price is recorded as Monarch has
+it, and the run says why. Cash that is really in the account would be counted as
+shares, so name only an account that keeps none.
+
 ### If you ran the old `ally` broker
 
 Reading Ally through Monarch replaced the `ally` broker, which 2.0 removed. Its

@@ -17,10 +17,14 @@ The hazards, in the order they bite:
   mistyped -- would otherwise produce no output at all for that account.
 * An account Monarch holds by hand has no connection and no sync time, so its
   freshness cannot be known; it is skipped rather than dated today.
+* A connection that reports only a market value leaves the positions to be
+  typed into Monarch by hand, and they drift. [MONARCH] shares_from_balance
+  names a one-fund account whose shares are then the balance over the price.
 
 Every skip is reported.
 """
 
+import dataclasses
 import datetime as dt
 from typing import Any, ClassVar
 
@@ -204,6 +208,50 @@ def account_holdings(
     return found
 
 
+#: Decimal places a share count worked out from a balance is rounded to. Funds
+#: report shares to three, and a balance to the cent cannot say more: at any
+#: price under $10 a cent is more than a thousandth of a share.
+SHARE_PLACES: int = 3
+
+
+def shares_from_balance(
+    holdings: list[Holding], balance: float | None
+) -> tuple[list[Holding], str | None]:
+    """
+    One fund's position, with its shares taken from the account's balance.
+
+    For an account Monarch knows only by its value, the balance is right and
+    the hand-typed share count is not. When the account holds exactly one
+    priced fund, the balance is that fund and nothing else, so its shares are
+    the balance over the price. Anything else -- no balance, two positions,
+    cash beside the fund, no price -- cannot be split from one number, and the
+    positions are left as Monarch has them, with the reason.
+    :param holdings: The account's positions, from ``account_holdings``
+    :param balance: Monarch's balance for it
+    :return: (the positions to record; why they were left alone, or None)
+    :rtype: tuple[list[Holding], str | None]
+    """
+
+    if balance is None or balance <= 0:
+        return holdings, "Monarch gave no balance to work from"
+
+    if len(holdings) != 1:
+        return holdings, (
+            f"it holds {len(holdings)} positions, and one balance can only be one fund"
+        )
+
+    (fund,) = holdings
+
+    if fund.price is None or fund.price <= 0:
+        return holdings, "Monarch gave no price for its fund"
+
+    return [
+        dataclasses.replace(
+            fund, units=round(balance / fund.price, SHARE_PLACES), value=balance
+        )
+    ], None
+
+
 class MonarchModule:
     """Record the Monarch accounts [MONARCH] accounts names."""
 
@@ -250,9 +298,13 @@ class MonarchModule:
         :rtype: bool
         """
 
-        from stonksmith.etc.config import get_monarch_accounts
+        from stonksmith.etc.config import (
+            get_monarch_accounts,
+            get_monarch_shares_from_balance,
+        )
 
         wanted: list[str] = get_monarch_accounts()
+        derived: set[str] = set(get_monarch_shares_from_balance())
 
         if not wanted:
             context.log.fail(
@@ -331,6 +383,19 @@ class MonarchModule:
                 if holdings_read
                 else []
             )
+
+            if holdings_read and str(object=row.get("name") or "") in derived:
+                holdings, why = shares_from_balance(
+                    holdings, to_amount(row.get("balance"))
+                )
+
+                if why is not None:
+                    context.log.fail(
+                        msg=(
+                            f"{row.get('name')}: shares not worked out from its "
+                            f"balance, because {why}. Monarch's are recorded."
+                        )
+                    )
 
             db.save_snapshot(
                 account=self.identity(row=row),

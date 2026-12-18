@@ -306,6 +306,29 @@ def get_monarch_accounts() -> list[str]:
     return [line.strip() for line in raw.splitlines() if line.strip()]
 
 
+def get_monarch_shares_from_balance() -> list[str]:
+    """
+    Monarch accounts whose share count is worked out from the balance.
+
+    Some aggregator connections, Ally Invest's among them, give Monarch a
+    market value and no positions, so the positions are whatever was typed into
+    Monarch by hand and drift with every purchase. The balance stays right. For
+    an account that holds one fund and no cash, the balance over the fund's
+    price is the share count, and naming the account here records that instead
+    of the hand-typed count.
+
+    One name per line, spelled as under ``[MONARCH] accounts``.
+    :return: Account names, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(
+        section="MONARCH", option="shares_from_balance", fallback=""
+    )
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
 def get_wealthfolio_accounts() -> tuple[dict[str, str], list[str]]:
     """
     Which accounts ``wealthfolio --push`` saves into Wealthfolio, and as what.
