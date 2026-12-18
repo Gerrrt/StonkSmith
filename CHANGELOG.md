@@ -11,6 +11,14 @@ the two disagree.
 
 ### Added
 
+- **A one-fund Monarch account can take its shares from its balance.** Some
+  connections, Ally Invest's among them, give Monarch a value and no positions,
+  so the positions were whatever was typed into Monarch by hand, and the
+  shortfall showed in Wealthfolio as cash that was never there.
+  `[MONARCH] shares_from_balance` names such an account; its shares are then the
+  balance over the fund's price. An account that holds more than one position is
+  left as Monarch has it, and the run says why. See
+  [*When Monarch has only a market value*](docs/brokers.md#when-monarch-has-only-a-market-value).
 - **Plan fund codes and cash sweeps reach Wealthfolio.** The push told a fund
   from a ticker by a space in its name, so a 529 portfolio's number, a 401(k)
   fund's code and Fidelity's `FCASH` sweep all read as tickers, and every
