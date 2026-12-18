@@ -126,6 +126,10 @@ SETUP_HINT: str = (
 #: as an equity; with a MANUAL quote mode it needs no exchange or provider.
 FUND_TYPE: str = "MUTUAL_FUND"
 
+#: The snapshot source Wealthfolio computes from activities. A Holdings-mode
+#: account keeps these from Transactions mode but never reads them.
+CALCULATED_SOURCE: str = "CALCULATED"
+
 #: Wealthfolio's limit on quotes in one call.
 QUOTE_BATCH: int = 100
 
@@ -440,6 +444,12 @@ def stored_assets(
     An account with no snapshot yet holds nothing, which is not an error: an
     account of hand-priced funds is pushed from empty, and one with a ticker in
     it is stopped by that ticker, with the reason.
+
+    The listing names every snapshot stored, but a dated read returns only
+    those the account's mode reads: in Holdings mode, which the push requires,
+    never a ``CALCULATED`` one, which Wealthfolio keeps from the account's time
+    in Transactions mode in case it is switched back. Choosing one of those
+    asks for a date the read then says does not exist, so they are skipped.
     :param client: The MCP client
     :param account_id: Wealthfolio's account id
     :param date: The snapshot to read; the newest when None
@@ -458,7 +468,9 @@ def stored_assets(
             (
                 snapshot["date"]
                 for snapshot in snapshots
-                if isinstance(snapshot, dict) and isinstance(snapshot.get("date"), str)
+                if isinstance(snapshot, dict)
+                and isinstance(snapshot.get("date"), str)
+                and str(snapshot.get("source", "")).upper() != CALCULATED_SOURCE
             ),
             reverse=True,
         )

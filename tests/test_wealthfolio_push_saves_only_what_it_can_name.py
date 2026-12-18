@@ -84,6 +84,7 @@ class FakeWealthfolio:
         positions: list[dict[str, Any]] | None = None,
         preview_errors: list[str] | None = None,
         status: int = 200,
+        listing: list[dict[str, Any]] | None = None,
     ) -> None:
         self.accounts = (
             accounts
@@ -106,6 +107,11 @@ class FakeWealthfolio:
             ]
         )
         self.preview_errors = preview_errors or []
+        self.listing = (
+            listing
+            if listing is not None
+            else [{"date": "2026-12-01"}, {"date": "2026-12-08"}]
+        )
         self.status = status
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.requests: list[httpx.Request] = []
@@ -117,7 +123,7 @@ class FakeWealthfolio:
             return {"accounts": self.accounts, "count": len(self.accounts)}
 
         if name == "get_holdings_snapshots" and "date" not in args:
-            return {"snapshots": [{"date": "2026-12-01"}, {"date": "2026-12-08"}]}
+            return {"snapshots": self.listing}
 
         if name == "get_holdings_snapshots":
             assert args["date"] == "2026-12-08", "the newest snapshot is read"
@@ -401,6 +407,38 @@ class ASnapshotIsWholeOrNotSent(LockFileCase):
             ],
         )
         self.assertEqual(saved["cash"], [{"currency": "USD", "amount": 123.45}])
+
+    def test_a_snapshot_kept_from_transactions_mode_is_not_read(self) -> None:
+        # Wealthfolio lists every stored snapshot, but a Holdings account's
+        # dated read finds only its own: asking for a CALCULATED date was
+        # "No snapshot on <date>" for every account switched from Transactions.
+        server = FakeWealthfolio(
+            listing=[
+                {"date": "2026-12-09", "source": "CALCULATED"},
+                {"date": "2026-12-08", "source": "CSV_IMPORT"},
+                {"date": "2026-12-01", "source": "CALCULATED"},
+            ]
+        )
+        lines, failed = self.push(server)
+
+        self.assertFalse(failed, lines)
+        self.assertIn("commit_holdings_snapshot", server.tools_called())
+
+    def test_only_calculated_snapshots_is_no_snapshot(self) -> None:
+        server = FakeWealthfolio(
+            listing=[{"date": "2026-12-09", "source": "CALCULATED"}]
+        )
+        lines, failed = self.push(server)
+
+        self.assertTrue(failed)
+        self.assertNotIn("No snapshot on", "\n".join(lines))
+        self.assertNotIn("prepare_holdings_snapshot", server.tools_called())
+        dated = [
+            args
+            for name, args in server.calls
+            if name == "get_holdings_snapshots" and "date" in args
+        ]
+        self.assertEqual(dated, [])
 
     def test_an_unknown_cost_is_carried_not_zeroed(self) -> None:
         server = FakeWealthfolio()
