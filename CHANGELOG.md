@@ -11,6 +11,14 @@ the two disagree.
 
 ### Added
 
+- **Plan fund codes and cash sweeps reach Wealthfolio.** The push told a fund
+  from a ticker by a space in its name, so a 529 portfolio's number, a 401(k)
+  fund's code and Fidelity's `FCASH` sweep all read as tickers, and every
+  account holding one waited for a Wealthfolio import that could never confirm
+  it. `[WEALTHFOLIO] hand_priced` names the codes, which are then created and
+  priced by the push like TSP's funds, and `[WEALTHFOLIO] cash` names the
+  sweeps, whose value goes into the `$CASH` row. See
+  [*Fund codes and cash sweeps*](docs/wealthfolio.md#fund-codes-and-cash-sweeps).
 - **`wealthfolio --push` reaches a self-hosted Wealthfolio.** The push could
   only find the desktop app, by the lock file it writes on this machine, so a
   Wealthfolio run as a web server was out of reach. `[WEALTHFOLIO] url` now

@@ -161,6 +161,11 @@ class AccountExport:
     #: hands these to Wealthfolio for the assets it cannot price itself.
     prices: dict[str, float] = field(default_factory=dict)
 
+    #: Symbols, upper-cased, that ``[WEALTHFOLIO] hand_priced`` says are funds
+    #: with no market listing even though they look like tickers. The push
+    #: creates and prices these itself, as it does a fund with a space in it.
+    hand_priced: frozenset[str] = frozenset()
+
 
 @dataclass(frozen=True, slots=True)
 class Export:
@@ -235,7 +240,10 @@ def snapshot_date(account: AccountRow) -> str:
 
 
 def holdings_rows(
-    account: AccountRow, positions: Iterable[HoldingRow]
+    account: AccountRow,
+    positions: Iterable[HoldingRow],
+    cash: frozenset[str] = frozenset(),
+    hand_priced: frozenset[str] = frozenset(),
 ) -> tuple[list[list[str]], list[str]]:
     """
     One account's Holdings-mode snapshot, and what the operator should know.
@@ -246,9 +254,15 @@ def holdings_rows(
     total units, and is left blank unless every part of it reported a cost.
 
     Whatever the account is worth beyond its positions is a ``$CASH`` row, so
-    the Wealthfolio total is the StonkSmith total.
+    the Wealthfolio total is the StonkSmith total. A position whose symbol
+    ``[WEALTHFOLIO] cash`` names, such as Fidelity's ``FCASH`` sweep, is part of
+    that row rather than a holding: it is cash a broker reports as a position,
+    and no exchange lists it.
     :param account: The account
     :param positions: Its newest snapshot's positions
+    :param cash: Upper-cased symbols that are cash, from ``[WEALTHFOLIO] cash``
+    :param hand_priced: Upper-cased symbols that are unlisted funds, from
+        ``[WEALTHFOLIO] hand_priced``
     :return: (rows in HOLDINGS_COLUMNS order; notes)
     :rtype: tuple[list[list[str]], list[str]]
     """
@@ -263,6 +277,10 @@ def holdings_rows(
     for row in positions:
         symbol: str = (row.symbol or "").strip()
         invested += row.value or 0.0
+
+        if symbol.upper() in cash:
+            loose += row.value or 0.0
+            continue
 
         if not symbol or row.units is None:
             loose += row.value or 0.0
@@ -279,7 +297,7 @@ def holdings_rows(
             None if known is None or row.cost_basis is None else known + row.cost_basis
         )
 
-        if not is_ticker(symbol):
+        if not is_ticker(symbol) or symbol.upper() in hand_priced:
             notes.append(
                 f"{symbol!r} is not a ticker, so Wealthfolio needs a manual "
                 "price for it"
@@ -292,19 +310,21 @@ def holdings_rows(
         average: str = number(cost / quantity) if cost is not None and quantity else ""
         rows.append([date, symbol, number(quantity), average, currency])
 
-    cash: float = loose
+    uninvested: float = loose
 
     if account.value is not None:
-        cash += account.value - invested
+        uninvested += account.value - invested
 
     if not rows and account.value is None:
         notes.append("no balance and no positions, so nothing was written")
         return [], notes
 
-    if cash >= CASH_SLACK:
-        rows.append([date, CASH_SYMBOL, number(round(cash, 2)), "", account.currency])
+    if uninvested >= CASH_SLACK:
+        rows.append(
+            [date, CASH_SYMBOL, number(round(uninvested, 2)), "", account.currency]
+        )
 
-    elif cash <= -CASH_SLACK:
+    elif uninvested <= -CASH_SLACK:
         notes.append(
             "its positions add up to more than its balance; no cash row was written"
         )
@@ -320,7 +340,9 @@ def is_ticker(symbol: str) -> bool:
     price anywhere, and all of them have a space in them; no exchange ticker
     does. That is the whole test, and it errs one way only: a fund code with no
     space reads as a ticker, so it is left to Wealthfolio's importer to
-    confirm, which is the safe side.
+    confirm, which is the safe side. A plan's fund code that is no listing,
+    such as a 529 portfolio's number, is named in ``[WEALTHFOLIO] hand_priced``
+    instead, and the caller checks that list beside this.
     :param symbol: The symbol as the source gave it
     :return: False for a name with whitespace in it
     :rtype: bool
@@ -329,7 +351,9 @@ def is_ticker(symbol: str) -> bool:
     return not any(ch.isspace() for ch in symbol.strip())
 
 
-def unit_prices(positions: Iterable[HoldingRow]) -> dict[str, float]:
+def unit_prices(
+    positions: Iterable[HoldingRow], cash: frozenset[str] = frozenset()
+) -> dict[str, float]:
     """
     The unit price each symbol was valued at, from its value over its units.
 
@@ -338,6 +362,7 @@ def unit_prices(positions: Iterable[HoldingRow]) -> dict[str, float]:
     rather than a price from the parts that had one, which would be wrong by
     exactly the part left out.
     :param positions: One account's newest snapshot's positions
+    :param cash: Upper-cased symbols that are cash, and so have no price
     :return: Symbol, as the source gave it, to its unit price
     :rtype: dict[str, float]
     """
@@ -348,7 +373,7 @@ def unit_prices(positions: Iterable[HoldingRow]) -> dict[str, float]:
     for row in positions:
         symbol: str = (row.symbol or "").strip()
 
-        if not symbol:
+        if not symbol or symbol.upper() in cash:
             continue
 
         known: float | None = values.get(symbol, 0.0)
@@ -473,10 +498,16 @@ def activity_rows(movement: TransactionRow) -> tuple[list[list[str]], str | None
     ], None
 
 
-def build_export(portfolio: Portfolio) -> Export:
+def build_export(
+    portfolio: Portfolio,
+    cash: Iterable[str] = (),
+    hand_priced: Iterable[str] = (),
+) -> Export:
     """
     Every account's snapshot and log, ready to write.
     :param portfolio: What the workspace holds
+    :param cash: Symbols that are cash a broker reports as a position
+    :param hand_priced: Symbols that are funds with no market listing
     :return: The export
     :rtype: Export
     """
@@ -492,17 +523,26 @@ def build_export(portfolio: Portfolio) -> Export:
             movement
         )
 
+    sweep: frozenset[str] = frozenset(s.strip().upper() for s in cash)
+    unlisted: frozenset[str] = frozenset(s.strip().upper() for s in hand_priced)
     taken: set[str] = set()
     exports: list[AccountExport] = []
 
     for account in sorted(portfolio.accounts, key=account_label):
         key = (account.broker, account.account_key)
         label: str = account_label(row=account)
-        export = AccountExport(label=label, stem=stem_of(label=label, taken=taken))
-        export.holdings, export.notes = holdings_rows(
-            account=account, positions=positions.get(key, [])
+        export = AccountExport(
+            label=label,
+            stem=stem_of(label=label, taken=taken),
+            hand_priced=unlisted,
         )
-        export.prices = unit_prices(positions=positions.get(key, []))
+        export.holdings, export.notes = holdings_rows(
+            account=account,
+            positions=positions.get(key, []),
+            cash=sweep,
+            hand_priced=unlisted,
+        )
+        export.prices = unit_prices(positions=positions.get(key, []), cash=sweep)
 
         for movement in sorted(
             movements.get(key, []),
