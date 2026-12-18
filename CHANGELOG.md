@@ -9,6 +9,8 @@ the two disagree.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-18
+
 ### Added
 
 - **A one-fund Monarch account can take its shares from its balance.** Some
@@ -55,21 +57,6 @@ the two disagree.
   refuses raw HTML and anything the portfolio's content guard would refuse.
   The site links to the security material through its one Security page.
   Nothing ships in the package for either.
-
-### Fixed
-
-- **An account switched to Holdings mode is pushed instead of refused.**
-  Wealthfolio lists every snapshot an account has stored, including the
-  `CALCULATED` ones it keeps from Transactions mode, but a Holdings account's
-  dated read never returns those. The push took the newest listed date, so
-  every account that had ever been in Transactions mode failed with "No
-  snapshot on <date>". Those snapshots are now skipped when choosing the one
-  to read.
-
-## [2.1.0] - 2026-12-12
-
-### Added
-
 - **Wealthfolio is a daily dashboard of every account, not only the ticker
   ones.** `stonksmithdb wealthfolio --push` now prices the funds Wealthfolio
   cannot: TSP's `C Fund` and `L 2050`, a 529 portfolio, any asset Wealthfolio
@@ -97,6 +84,16 @@ the two disagree.
 - **The Wealthfolio token needs Market data (write) when an account holds a
   fund that is not a ticker.** A token made without it keeps working for every
   account of tickers alone, and a push that needs it fails saying so.
+
+### Fixed
+
+- **An account switched to Holdings mode is pushed instead of refused.**
+  Wealthfolio lists every snapshot an account has stored, including the
+  `CALCULATED` ones it keeps from Transactions mode, but a Holdings account's
+  dated read never returns those. The push took the newest listed date, so
+  every account that had ever been in Transactions mode failed with "No
+  snapshot on <date>". Those snapshots are now skipped when choosing the one
+  to read.
 
 ## [2.0.0] - 2026-12-11
 
