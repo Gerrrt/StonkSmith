@@ -344,6 +344,46 @@ def get_wealthfolio_accounts() -> tuple[dict[str, str], list[str]]:
     return mapping, refused
 
 
+def get_wealthfolio_hand_priced() -> list[str]:
+    """
+    Fund codes the Wealthfolio export treats as unlisted funds, not tickers.
+
+    A symbol with a space in it, TSP's ``L 2050``, is a fund StonkSmith prices
+    by hand, and the push creates it in Wealthfolio as one. A plan's fund code
+    with no space, a 529 portfolio's ``52901`` or a 401(k)'s ``P4Q2``, looks
+    like a ticker and is not one: no exchange lists it, so Wealthfolio's
+    importer can never confirm it. Named here, it is pushed like ``L 2050``.
+
+    One symbol per line, as the source spells it; case is ignored.
+    :return: Symbols, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(
+        section="WEALTHFOLIO", option="hand_priced", fallback=""
+    )
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
+def get_wealthfolio_cash() -> list[str]:
+    """
+    Symbols the Wealthfolio export counts as cash rather than as a holding.
+
+    A broker's cash sweep, Fidelity's ``FCASH``, arrives as a position with a
+    symbol, but it is the account's cash and no exchange lists it. Named here,
+    its value goes into the account's ``$CASH`` row.
+
+    One symbol per line, as the source spells it; case is ignored.
+    :return: Symbols, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(section="WEALTHFOLIO", option="cash", fallback="")
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
 #: The only hosts ``[WEALTHFOLIO] url`` may name over plain http: traffic to
 #: them never leaves the machine. Literal addresses, not ``localhost``, which
 #: is a name and resolves however the resolver is told to.

@@ -192,6 +192,32 @@ StonkSmith has for it, each morning:
    is why this is a mapping. The split is on the last `=`, as for
    `[ACCOUNTS] aliases`.
 
+### Fund codes and cash sweeps
+
+The push tells a fund from a ticker by a space in its name, and two kinds of
+symbol have none and are still not tickers. Name them, one per line:
+
+```ini
+[WEALTHFOLIO]
+hand_priced =
+    52901
+    P4Q2
+cash =
+    FCASH
+```
+
+- **`hand_priced`** is for a plan's fund code that no exchange lists, such as a
+  529 portfolio's number or a 401(k) fund's code. Wealthfolio's importer can
+  never confirm one, so without this the account waits for an import that
+  cannot work. Named here, the code is pushed like TSP's funds: created in
+  Wealthfolio as a hand-priced asset the first time, and priced by StonkSmith
+  every night after. It needs the token's *Market data — write* scope.
+- **`cash`** is for a broker's cash sweep that arrives as a position, such as
+  Fidelity's `FCASH`. Its value goes into the account's `$CASH` row, in the
+  files as well as the push, so it is never a holding nor a symbol to import.
+
+Case is ignored in both. Each applies to every account that holds the symbol.
+
 ### A self-hosted Wealthfolio
 
 Wealthfolio also runs as a web server, in Docker on a home lab for example. That

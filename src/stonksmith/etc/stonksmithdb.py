@@ -545,8 +545,17 @@ class StonkSmithDBMenu(cmd.Cmd):
             self.failed = True
             return
 
+        from stonksmith.etc.config import (
+            get_wealthfolio_cash,
+            get_wealthfolio_hand_priced,
+        )
+
         directory: Path = Path(rest[0]).expanduser() if rest else Path(wealthfolio_path)
-        export = build_export(portfolio=read_workspace(workspace=self.workspace))
+        export = build_export(
+            portfolio=read_workspace(workspace=self.workspace),
+            cash=get_wealthfolio_cash(),
+            hand_priced=get_wealthfolio_hand_priced(),
+        )
 
         try:
             write_export(export=export, directory=directory)

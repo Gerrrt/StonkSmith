@@ -515,9 +515,10 @@ def snapshot_arguments(
 
     Every position names an asset Wealthfolio already holds, except a fund
     that is not a ticker, which is described as a new hand-priced asset for
-    Wealthfolio to create. Cash is the export's ``$CASH`` row, or an explicit
-    empty list when it wrote none: Wealthfolio reads a missing cash list as
-    "keep what was there".
+    Wealthfolio to create. Not a ticker means a space in its name, or a code
+    ``[WEALTHFOLIO] hand_priced`` names. Cash is the export's ``$CASH`` row,
+    or an explicit empty list when it wrote none: Wealthfolio reads a missing
+    cash list as "keep what was there".
     :param account: The account's export
     :param account_id: Wealthfolio's account id
     :param stored: What Wealthfolio already holds for it
@@ -541,9 +542,10 @@ def snapshot_arguments(
             cash.append({"currency": currency, "amount": float(quantity)})
             continue
 
-        known = stored.assets.get(symbol.strip().upper(), ())
+        key: str = symbol.strip().upper()
+        known = stored.assets.get(key, ())
 
-        if known == () and not is_ticker(symbol):
+        if known == () and (not is_ticker(symbol) or key in account.hand_priced):
             positions.append(new_fund(symbol, quantity, average, currency))
             continue
 
