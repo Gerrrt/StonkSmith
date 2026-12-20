@@ -106,6 +106,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         "    verify [tabs|guard|volume]  check what a successful sheet write "
         "cannot show\n"
         "    stale [days]      report accounts nothing has refreshed lately\n"
+        "    cashflow          income, spending and net worth by month\n"
         "    brief [peek|--no-open]  what changed since the last brief\n"
         "    dividends         refresh what each holding pays per share\n"
         "    alerts [peek|test]  notify about big moves, stale accounts, drift\n"
@@ -416,18 +417,51 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         # Imported here for do_stale's reason: importing the shell must not
         # touch $HOME, and these modules read the workspace.
-        from stonksmith.etc.portfolio import read_workspace
+        from stonksmith.etc.cashflow import load
+        from stonksmith.etc.portfolio import read_workspace, workspace_path
         from stonksmith.etc.retirement_report import Report, build
 
         report: Report = build(
             portfolio=read_workspace(workspace=self.workspace),
             today=dt.datetime.now(tz=dt.UTC).date(),
+            cashflow=load(directory=workspace_path(workspace=self.workspace)),
         )
 
         for text in report.lines:
             print(text)
 
         if report.failed:
+            self.failed = True
+
+    def do_cashflow(self, line: str) -> None:
+        """
+        Show each month's income, spending, saving and net worth from Monarch.
+
+        Reads what `stonksmith monarch -M cashflow` stored in the Monarch
+        database, through a read-only SQLite URI. No network, no login, no
+        setup and no config write -- it is in READ_ONLY_COMMANDS.
+
+        Exits non-zero when nothing has been read yet, so a scheduled step
+        that depends on it cannot pass on an empty table.
+        :param line: Unused
+        :return: None
+        """
+
+        del line
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.cashflow import load, report
+        from stonksmith.etc.portfolio import workspace_path
+
+        lines, failed = report(
+            cashflow=load(directory=workspace_path(workspace=self.workspace))
+        )
+
+        for text in lines:
+            print(text)
+
+        if failed:
             self.failed = True
 
     def do_audit(self, line: str) -> None:
@@ -1723,7 +1757,7 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: are one-time and leave the data as it was; on a current, private workspace
 #: these commands change no file at all.
 READ_ONLY_COMMANDS: frozenset[str] = frozenset(
-    {"stale", "retirement", "audit", "harvest"}
+    {"stale", "retirement", "audit", "harvest", "cashflow"}
 )
 
 #: Commands that start the way the read-only ones do -- no setup, no config

@@ -89,6 +89,7 @@ PAGES: tuple[Page, ...] = (
     Page("docs/audit.md", "audit.html"),
     Page("docs/harvest.md", "harvest.html"),
     Page("docs/retirement.md", "retirement.html"),
+    Page("docs/cashflow.md", "cashflow.html"),
     Page("docs/wealthfolio.md", "wealthfolio.html"),
     Page("docs/backups.md", "backups.html"),
     Page("docs/scheduling.md", "scheduling.html"),
