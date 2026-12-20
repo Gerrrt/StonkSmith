@@ -52,7 +52,7 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Written by: @Gerrrt
 
 Version : 2.2.0
-Codename: Fiona Glenanne
+Codename: Fred Weasley
 
 Brokers:
   Available Brokers
