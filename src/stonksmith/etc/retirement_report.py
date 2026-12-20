@@ -1345,6 +1345,16 @@ def describe_cash_flow(
             ),
         )
 
+        if cashflow is not None and cashflow.saving_groups:
+            report.say(
+                mark="*",
+                text=(
+                    f"${summary.saving / summary.months:,.0f}/mo of that saving "
+                    "is Monarch spending counted as saving: "
+                    f"{', '.join(cashflow.saving_groups)} ([MONARCH] savings_groups)"
+                ),
+            )
+
         if settings.target_income is not None:
             years: float = max(0.0, (career.retire_on - today).days / 365.25)
             now: float = settings.target_income / (

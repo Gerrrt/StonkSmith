@@ -27,6 +27,14 @@ read ran in is not over, so it is stored with ``complete = 0`` and left out of
 every average: half a month's spending set beside a whole month's income reads
 as a savings rate nobody has.
 
+**Saving Monarch files as spending.** A household that budgets its transfers
+to a brokerage or a savings account under an expense category group sees them
+counted as spending, and the savings rate drops by exactly what was saved.
+``[MONARCH] savings_groups`` names those groups, and ``count_as_saving`` moves
+their figures out of spending and into saving when the view is shown. The
+stored figures are Monarch's as read, so changing the setting needs no new
+read and is undone by taking the name out.
+
 **What it never does.** Write to Monarch. The tools it reads through are
 GetCashFlow and GetNetWorthHistory, under the same ``mcp:read`` grant the
 account sync uses.
@@ -118,6 +126,9 @@ class Month:
     #: Positive: what went out. A month of refunds can make it negative.
     spending: float
     complete: bool
+    #: What went out under a group ``[MONARCH] savings_groups`` names: money
+    #: moved to savings or investments, and so part of ``saved``, not spending.
+    saving: float = 0.0
 
     @property
     def saved(self) -> float:
@@ -152,6 +163,10 @@ class CashFlow:
     readings: tuple[Reading, ...] = ()
     #: When the newest month was read, as stored.
     fetched_at: str = ""
+    #: The stored category groups ``count_as_saving`` moved out of spending.
+    saving_groups: tuple[str, ...] = ()
+    #: Names ``[MONARCH] savings_groups`` gave that no stored month has.
+    unmatched: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +178,8 @@ class Summary:
     last: str
     income: float
     spending: float
+    #: The part of ``saved`` that was moved to savings or investments.
+    saving: float = 0.0
 
     @property
     def saved(self) -> float:
@@ -404,6 +421,68 @@ def save(
     return len(rows)
 
 
+def _group_key(name: str) -> str:
+    """A category group's name as compared: case and spacing ignored."""
+
+    return " ".join(name.split()).casefold()
+
+
+def count_as_saving(cashflow: CashFlow, names: Iterable[str]) -> CashFlow:
+    """
+    The cash flow with the named category groups counted as saving.
+
+    What a named group took each month leaves that month's spending and is
+    recorded as its ``saving``. Income is unchanged, so ``saved`` grows by the
+    same amount: the money was not spent, it was moved. A name is matched
+    without regard to case or spacing, and a name no stored month has is kept
+    in ``unmatched`` so the view can say so, rather than a typo quietly
+    leaving the rate where it was.
+    :param cashflow: load()
+    :param names: ``[MONARCH] savings_groups``
+    :return: A new CashFlow; the one given is not changed
+    :rtype: CashFlow
+    """
+
+    wanted: dict[str, str] = {}
+
+    for name in names:
+        if key := _group_key(name):
+            wanted.setdefault(key, " ".join(name.split()))
+
+    if not wanted:
+        return cashflow
+
+    moved: dict[str, float] = {}
+    matched: set[str] = set()
+    seen: set[str] = set()
+
+    for (month, group), amount in cashflow.groups.items():
+        key: str = _group_key(group)
+
+        if key in wanted:
+            moved[month] = moved.get(month, 0.0) + amount
+            matched.add(group)
+            seen.add(key)
+
+    return CashFlow(
+        months=tuple(
+            Month(
+                month=month.month,
+                income=month.income,
+                spending=month.spending - moved.get(month.month, 0.0),
+                complete=month.complete,
+                saving=month.saving + moved.get(month.month, 0.0),
+            )
+            for month in cashflow.months
+        ),
+        groups=cashflow.groups,
+        readings=cashflow.readings,
+        fetched_at=cashflow.fetched_at,
+        saving_groups=tuple(sorted(matched)),
+        unmatched=tuple(name for key, name in wanted.items() if key not in seen),
+    )
+
+
 def _finite(value: Any) -> float | None:
     """A stored number, or None for anything that is not a finite one."""
 
@@ -519,6 +598,7 @@ def trailing(cashflow: CashFlow, count: int = TRAILING_MONTHS) -> Summary | None
         last=chosen[-1].month,
         income=sum(month.income for month in chosen),
         spending=sum(month.spending for month in chosen),
+        saving=sum(month.saving for month in chosen),
     )
 
 
@@ -527,6 +607,8 @@ def top_groups(
 ) -> list[tuple[str, float]]:
     """
     The category groups that took the most over the summary's months.
+
+    A group counted as saving is not spending, so it is not ranked as such.
     :param cashflow: load()
     :param summary: trailing()
     :param limit: How many
@@ -537,6 +619,9 @@ def top_groups(
     totals: dict[str, float] = {}
 
     for (month, name), amount in cashflow.groups.items():
+        if name in cashflow.saving_groups:
+            continue
+
         if summary.first <= month <= summary.last:
             totals[name] = totals.get(name, 0.0) + amount
 
@@ -592,12 +677,16 @@ def report(cashflow: CashFlow | None) -> tuple[list[str], bool]:
 
     worth: dict[str, float] = month_end_worth(cashflow=cashflow)
     read: str = cashflow.fetched_at[:10] or "at an unknown time"
+    # The column only when a group is counted as saving: without the setting
+    # it would be a column of zeros.
+    moving: bool = bool(cashflow.saving_groups)
     lines: list[str] = [
         f"[+] Cash flow from Monarch, read {read}",
         "",
         (
-            f"    {'Month':<8} {'Income':>12} {'Spending':>12} {'Saved':>12} "
-            f"{'Rate':>5} {'Net worth':>13}"
+            f"    {'Month':<8} {'Income':>12} {'Spending':>12} "
+            + (f"{'To savings':>12} " if moving else "")
+            + f"{'Saved':>12} {'Rate':>5} {'Net worth':>13}"
         ),
     ]
 
@@ -606,11 +695,24 @@ def report(cashflow: CashFlow | None) -> tuple[list[str], bool]:
         held: float | None = worth.get(month.month)
         lines.append(
             f"    {label:<8} {_money(month.income):>12} {_money(month.spending):>12} "
-            f"{_money(month.saved):>12} {_rate(month.rate):>5} "
+            + (f"{_money(month.saving):>12} " if moving else "")
+            + f"{_money(month.saved):>12} {_rate(month.rate):>5} "
             f"{_money(held) if held is not None else '-':>13}"
         )
 
     lines.append("")
+
+    if moving:
+        lines.append(
+            "[*] Counted as saving, not spending ([MONARCH] savings_groups): "
+            + ", ".join(cashflow.saving_groups)
+        )
+
+    lines.extend(
+        f"[!] [MONARCH] savings_groups names {name!r}, which no month read "
+        "from Monarch has. Check it against Monarch's category groups."
+        for name in cashflow.unmatched
+    )
 
     if not cashflow.months[-1].complete:
         lines.append("[*] * The month is not over; it is left out of every average.")
@@ -627,6 +729,11 @@ def report(cashflow: CashFlow | None) -> tuple[list[str], bool]:
         f"{_money(summary.income)}, spending {_money(summary.spending)}, saved "
         f"{_money(summary.saved)} ({_rate(summary.rate)} of income), "
         f"{_money(summary.monthly_saved)} a month"
+        + (
+            f"; {_money(summary.saving)} of the saving went to the savings groups"
+            if moving
+            else ""
+        )
     )
 
     ranked: list[tuple[str, float]] = top_groups(cashflow=cashflow, summary=summary)

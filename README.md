@@ -494,7 +494,9 @@ uv run stonksmithdb cashflow
 ```
 
 `[RETIREMENT] monthly_contribution = measured` then projects the saving Monarch
-measures rather than a figure you type. See [`docs/cashflow.md`](docs/cashflow.md).
+measures rather than a figure you type. If you budget your brokerage or savings
+deposits as an expense category group, `[MONARCH] savings_groups` counts them as
+saving rather than spending. See [`docs/cashflow.md`](docs/cashflow.md).
 
 See the mix across every account at once, one index held under several tickers,
 and what the funds cost a year, with any fund above a threshold named:

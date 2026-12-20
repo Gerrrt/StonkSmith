@@ -6,7 +6,7 @@ misled someone while working here.
 
 ## The list-valued config options are multi-line, and `grep` reads them wrong
 
-Nineteen options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
+Twenty options in `~/.stonksmith/stonksmith.conf` take **one entry per line**, as
 indented continuation lines beneath a bare key:
 
 ```ini
@@ -45,6 +45,7 @@ type — read the annotation rather than assuming a list:
 | `[SNAPTRADE] exclude_accounts` | `get_snaptrade_excluded_accounts()` | `list[str]` |
 | `[MONARCH] accounts` | `get_monarch_accounts()` | `list[str]` |
 | `[MONARCH] shares_from_balance` | `get_monarch_shares_from_balance()` | `list[str]` |
+| `[MONARCH] savings_groups` | `get_monarch_savings_groups()` | `list[str]` |
 | `[WEALTHFOLIO] accounts` | `get_wealthfolio_accounts()` | `tuple[dict[str, str], list[str]]` |
 | `[WEALTHFOLIO] hand_priced` | `get_wealthfolio_hand_priced()` | `list[str]` |
 | `[WEALTHFOLIO] cash` | `get_wealthfolio_cash()` | `list[str]` |
@@ -61,7 +62,7 @@ type — read the annotation rather than assuming a list:
 | `[RETIREMENT] promotions`, `exclude_accounts` | `get_retirement()` | `tuple[RetirementSettings \| None, list[str]]` |
 | `[BACKUP] recipients` | `get_backup()` | `tuple[BackupSettings, list[str]]` |
 
-Only six of these getters return a plain list. Nine return a pair, and **the
+Only seven of these getters return a plain list. Nine return a pair, and **the
 second element is the lines that would not parse** — refusals are returned rather than
 raised, so a caller that unpacks only the first half silently discards the
 report of what the operator got wrong.

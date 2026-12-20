@@ -9,6 +9,18 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **`[MONARCH] savings_groups` counts budgeted deposits as saving, not
+  spending.** Monarch counts its own transfers as neither, but a deposit to a
+  brokerage or savings account budgeted under an expense category group was
+  counted as spending, so the savings rate in `stonksmithdb cashflow`, and
+  `monthly_contribution = measured` with it, came out low by exactly what was
+  saved. A group named here moves to a **To savings** column and into the saved
+  figure, is left out of "Where it went", and applies without a new read. A
+  name no stored month has is reported. See
+  [*Saving that Monarch files as spending*](docs/cashflow.md#saving-that-monarch-files-as-spending).
+
 ### Changed
 
 - **The user guide moves to [stonksmith.g3rt.com](https://stonksmith.g3rt.com/).**

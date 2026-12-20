@@ -329,6 +329,28 @@ def get_monarch_shares_from_balance() -> list[str]:
     return [line.strip() for line in raw.splitlines() if line.strip()]
 
 
+def get_monarch_savings_groups() -> list[str]:
+    """
+    Monarch category groups whose transactions are saving, not spending.
+
+    Monarch counts a transfer as neither income nor spending, but a household
+    that budgets its brokerage or savings deposits files them under an expense
+    category group, and the cash-flow view then counts every dollar saved as a
+    dollar spent. Naming the group here moves it out of spending and into
+    saving in ``stonksmithdb cashflow`` and in
+    ``[RETIREMENT] monthly_contribution = measured``.
+
+    One name per line, spelled as Monarch shows the group; case and spacing
+    are not compared.
+    :return: Group names, with blank lines and surrounding space removed
+    :rtype: list[str]
+    """
+
+    raw: str = get_config().get(section="MONARCH", option="savings_groups", fallback="")
+
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
 def get_wealthfolio_accounts() -> tuple[dict[str, str], list[str]]:
     """
     Which accounts ``wealthfolio --push`` saves into Wealthfolio, and as what.

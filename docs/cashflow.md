@@ -24,7 +24,9 @@ Three read-only tools, once each per run:
 
 Pending transactions are left out, because their amounts still change. Monarch's
 transfers are neither income nor spending, so moving money into a brokerage
-account counts as saving, not as spending.
+account counts as saving, not as spending. If you budget those deposits under an
+expense category group instead, see
+[Saving that Monarch files as spending](#saving-that-monarch-files-as-spending).
 
 By default it reads 13 calendar months, the current one included. Give
 `-o MONTHS=24` to read more, up to 120. A later run replaces the months it reads
@@ -41,6 +43,47 @@ In `monarch.db` in the workspace, in three tables of its own:
 `cash_flow_months`, `cash_flow_groups` and `net_worth_readings`. That file is
 already readable by you alone and already in every [backup](backups.md), and the
 account views read only their own tables. Nothing goes in the config file.
+
+## Saving that Monarch files as spending
+
+Monarch counts a transfer between your own accounts as neither income nor
+spending. But if you budget your brokerage, IRA or savings deposits as their own
+expense category group, as a conscious-spending or pay-yourself-first plan does,
+Monarch counts every one of those dollars as spent. The savings rate is then too
+low by exactly what you saved, and `monthly_contribution = measured` projects
+too little.
+
+Name those groups in the config, one per line, spelled as Monarch shows them:
+
+```ini
+[MONARCH]
+savings_groups =
+    Brokerage Deposits
+    Emergency Fund
+```
+
+A named group leaves the spending column and joins the saving. Income does not
+change, so the saved figure and the rate rise by exactly what the group took:
+
+- `stonksmithdb cashflow` adds a **To savings** column, names the groups it
+  counted as saving, and adds what they took to the summary line. They are left
+  out of **Where it went**, since that money was not spent.
+- `stonksmithdb retirement` measures the saving with them included, and says how
+  much of the monthly figure came from them.
+
+It takes effect the next time you run either command, with no new read from
+Monarch: what is stored is Monarch's figures as read, and the setting is applied
+when they are shown. Take a name out and the view goes back to Monarch's.
+
+Case and spacing are not compared, so `brokerage deposits` matches. A name that
+no stored month has is not an error, because a group can be empty for a year,
+but the view says so in a `[!]` line, so a typo does not quietly leave the rate
+where it was.
+
+It works on whole category groups, because that is how the spending is read and
+stored. A deposit filed under a category in a group of everyday spending, such
+as one category inside **Financial**, stays spending. Give it a group of its own
+in Monarch, or file it as a transfer.
 
 ## What `stonksmithdb cashflow` prints
 
@@ -108,7 +151,9 @@ nothing, and the command says so.
 Use it only when what you save leaves your checking account. TSP contributions
 come out of pay before Monarch sees it, so they are not in the measured figure
 and are not counted twice. Money that stays in checking is counted as saving
-even though it is not invested. See [Retirement](retirement.md#the-portfolio).
+even though it is not invested. Deposits budgeted under an expense category
+group count only once that group is in
+[`savings_groups`](#saving-that-monarch-files-as-spending). See [Retirement](retirement.md#the-portfolio).
 
 ## What it is not
 
@@ -116,7 +161,9 @@ even though it is not invested. See [Retirement](retirement.md#the-portfolio).
   alerts.
 - **Your categories, corrected.** A transfer Monarch filed as spending, or a
   reimbursement filed as income, moves the rate. Fix the category in Monarch
-  and the next run picks it up.
+  and the next run picks it up. A whole group of deposits can be counted as
+  saving with [`savings_groups`](#saving-that-monarch-files-as-spending), but a
+  single transaction cannot.
 - **Written back to Monarch.** Nothing here can change a transaction, a
   category or a balance. The grant is `mcp:read`, and a token granted more is
   refused at sign-in (TM-17 in the [threat model](threat-model.md)).

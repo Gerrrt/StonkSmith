@@ -417,14 +417,22 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         # Imported here for do_stale's reason: importing the shell must not
         # touch $HOME, and these modules read the workspace.
-        from stonksmith.etc.cashflow import load
+        from stonksmith.etc.cashflow import CashFlow, count_as_saving, load
+        from stonksmith.etc.config import get_monarch_savings_groups
         from stonksmith.etc.portfolio import read_workspace, workspace_path
         from stonksmith.etc.retirement_report import Report, build
 
+        stored: CashFlow | None = load(
+            directory=workspace_path(workspace=self.workspace)
+        )
         report: Report = build(
             portfolio=read_workspace(workspace=self.workspace),
             today=dt.datetime.now(tz=dt.UTC).date(),
-            cashflow=load(directory=workspace_path(workspace=self.workspace)),
+            cashflow=(
+                count_as_saving(cashflow=stored, names=get_monarch_savings_groups())
+                if stored
+                else None
+            ),
         )
 
         for text in report.lines:
@@ -438,8 +446,10 @@ class StonkSmithDBMenu(cmd.Cmd):
         Show each month's income, spending, saving and net worth from Monarch.
 
         Reads what `stonksmith monarch -M cashflow` stored in the Monarch
-        database, through a read-only SQLite URI. No network, no login, no
-        setup and no config write -- it is in READ_ONLY_COMMANDS.
+        database, through a read-only SQLite URI, and counts the category
+        groups [MONARCH] savings_groups names as saving rather than spending.
+        No network, no login, no setup and no config write -- it is in
+        READ_ONLY_COMMANDS.
 
         Exits non-zero when nothing has been read yet, so a scheduled step
         that depends on it cannot pass on an empty table.
@@ -451,11 +461,19 @@ class StonkSmithDBMenu(cmd.Cmd):
 
         # Imported here for do_stale's reason: importing the shell must not
         # touch $HOME, and these modules read the workspace.
-        from stonksmith.etc.cashflow import load, report
+        from stonksmith.etc.cashflow import CashFlow, count_as_saving, load, report
+        from stonksmith.etc.config import get_monarch_savings_groups
         from stonksmith.etc.portfolio import workspace_path
 
+        stored: CashFlow | None = load(
+            directory=workspace_path(workspace=self.workspace)
+        )
         lines, failed = report(
-            cashflow=load(directory=workspace_path(workspace=self.workspace))
+            cashflow=(
+                count_as_saving(cashflow=stored, names=get_monarch_savings_groups())
+                if stored
+                else None
+            )
         )
 
         for text in lines:
