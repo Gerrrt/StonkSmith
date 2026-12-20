@@ -304,6 +304,15 @@ On macOS the token is in the login keychain, so run this from the LaunchAgent an
 not from cron, for the reason given in
 [*The Wealthfolio step refreshes the dashboard*](scheduling.md#the-wealthfolio-step-refreshes-the-dashboard).
 
+**A failure reaches you that night, not just the log.** Each `--push` writes
+whether it worked to `~/.stonksmith/health.json`, and the `alerts` step that runs
+after it posts *The Wealthfolio push failed* when it did not, or *The Wealthfolio
+push needs a sign-in or reconnect* when the token is missing or refused. Both
+are held for `[ALERTS] repeat_days` like every other alert, and forgotten the
+night a push works. A closed desktop app is not a failure, so it posts nothing.
+See [*Health alerts for the steps
+themselves*](scheduling.md#health-alerts-for-the-steps-themselves).
+
 ### The token goes only to Wealthfolio
 
 Wealthfolio's server listens on `127.0.0.1` port 8639 if that is free and on a

@@ -93,3 +93,34 @@ def user_config() -> Iterator[Callable[[str], Path]]:
             yield write
 
             etc_config.reset_config_cache()
+
+
+@pytest.fixture(autouse=True)
+def isolated_health_file(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> Iterator[Path]:
+    """
+    Point every step's health record at a scratch file, for every test.
+
+    Autouse because the writers are the broker entry point and the Wealthfolio
+    push, which dozens of tests drive for other reasons. Each records how it
+    went into ~/.stonksmith/health.json, and the suite must not touch the real
+    one (test_suite_does_not_touch_home.py). The writers read the path from
+    etc.paths at call time, which is what makes one patch here enough.
+
+    Not in test_no_predictable_tmp_dir.py, which reads etc.paths' own values to
+    prove none of them is under /tmp, and would find this scratch file there.
+    It writes nothing, so it needs no isolation.
+    :param request: Which test is running
+    :param tmp_path: The test's own scratch directory
+    :return: The scratch file a test may read back
+    """
+
+    path = tmp_path / "health.json"
+
+    if request.path.name == "test_no_predictable_tmp_dir.py":
+        yield path
+        return
+
+    with patch("stonksmith.etc.paths.health_path", path):
+        yield path

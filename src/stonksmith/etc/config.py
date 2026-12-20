@@ -1806,6 +1806,8 @@ class AlertSettings:
     stale_days: int = 7
     #: Whether to report asset classes outside the drift band.
     drift: bool = True
+    #: Whether to report a scheduled step that failed or needs a sign-in.
+    runs: bool = True
     #: Days a still-true alert stays quiet after it was posted; 0 never holds.
     repeat_days: int = 7
     #: "auto", "macos" or "none".
@@ -1881,6 +1883,7 @@ def get_alerts() -> tuple[AlertSettings, list[str]]:
             position_move=number("position_move", default.position_move, 100.0),
             stale_days=int(number("stale_days", default.stale_days, 3650.0)),
             drift=flag("drift", default.drift),
+            runs=flag("runs", default.runs),
             repeat_days=int(number("repeat_days", default.repeat_days, 3650.0)),
             notify=notify,
             show_details=flag("show_details", default.show_details),

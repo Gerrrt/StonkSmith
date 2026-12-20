@@ -512,7 +512,9 @@ class StonkSmithDBMenu(cmd.Cmd):
         never from argv.
 
         In STATE_ONLY_COMMANDS: no setup, no config write, and the files it
-        writes are its own. Exits non-zero when a broker could not be read,
+        writes are its own, the push's line in ~/.stonksmith/health.json
+        included, which is how `alerts` hears that a push failed or that its
+        token was refused. Exits non-zero when a broker could not be read,
         because the files then add up to less than the portfolio, and when a
         named account could not be pushed.
         :param line: ``--push``, ``--set-token``, and an optional directory
@@ -612,9 +614,31 @@ class StonkSmithDBMenu(cmd.Cmd):
                 print(text)
 
             failed = failed or push_failed or bool(refused) or bool(unusable)
+            self._record_push(ok=not failed)
 
         if failed:
             self.failed = True
+
+    def _record_push(self, ok: bool) -> None:
+        """
+        Write how the push went, for `alerts` to read.
+
+        A failed push writes no database, so without this the dashboard could
+        stop moving for weeks with every account still reading fresh.
+        :param ok: Whether the export and the push both worked
+        :return: None
+        """
+
+        from stonksmith.etc import health
+        from stonksmith.etc.paths import health_path
+
+        health.record(
+            path=health_path,
+            workspace=self.workspace,
+            step=health.PUSH_STEP,
+            ok=ok,
+            needs=health.taken(),
+        )
 
     def do_brief(self, line: str) -> None:
         """
@@ -764,7 +788,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         Post a notification when anything in the databases is worth one.
 
         Reads the databases and nothing else, like `stale` and `brief`, then
-        applies the five rules in etc/alerts.py. What is posted is recorded so a
+        applies the rules in etc/alerts.py. What is posted is recorded so a
         standing condition is posted once a window rather than every night --
         which is why it writes a state file and is in STATE_ONLY_COMMANDS rather
         than READ_ONLY_COMMANDS.
@@ -890,12 +914,14 @@ class StonkSmithDBMenu(cmd.Cmd):
         :rtype: list[Alert]
         """
 
+        from stonksmith.etc import health
         from stonksmith.etc.alerts import evaluate
         from stonksmith.etc.config import (
             get_allocation_targets,
             get_asset_classes,
             get_drift_band,
         )
+        from stonksmith.etc.paths import health_path
         from stonksmith.etc.portfolio import Portfolio, read_workspace
 
         # with_history, for the position rule: a price move is two snapshots.
@@ -918,6 +944,7 @@ class StonkSmithDBMenu(cmd.Cmd):
             settings=settings,
             today=today,
             allocation=(get_asset_classes(), targets, get_drift_band()),
+            steps=health.read(path=health_path, workspace=self.workspace),
         )
 
     def _post(self, binary: str | None, text: str) -> bool:

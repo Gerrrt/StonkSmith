@@ -36,6 +36,9 @@ dividends_path: Path = stonksmith_path / "dividends.json"
 #: Which alerts have been posted and when, so a standing one is not re-posted
 #: every night. Holds account keys, so it is written owner-only like the rest.
 alerts_path: Path = stonksmith_path / "alerts.json"
+#: How each scheduled step went the last time it ran, and what a person has to
+#: do before a failing one can work again. Read by `alerts`; can name accounts.
+health_path: Path = stonksmith_path / "health.json"
 #: Where `stonksmithdb wealthfolio` writes by default. Created on demand,
 #: owner-only, because every file in it states positions and balances.
 wealthfolio_path: Path = stonksmith_path / "exports" / "wealthfolio"

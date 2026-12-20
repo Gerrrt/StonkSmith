@@ -60,7 +60,7 @@ against the same assets.
 | Google refresh token | `~/.config/gspread/authorized_user.json` | Write access to the operator's Sheets |
 | The portfolio: balances, holdings, cost basis, transactions, account and beneficiary names | `~/.stonksmith/workspaces/*.db`, `stonksmith.conf`, the brief under `reports/`, the run logs, `wealthfolio` CSV exports, backup archives | Financial privacy, and a map for targeting the operator |
 | The integrity of the numbers | The same databases, the sheet, and Wealthfolio | A wrong total that looks right is the failure the whole project is built against |
-| The alert channel | `~/.stonksmith/alerts.json` and macOS notifications | The one path that reaches a person who is not looking. Silenced, every other control degrades to "noticed eventually" |
+| The alert channel | `~/.stonksmith/alerts.json`, `~/.stonksmith/health.json` and macOS notifications | The one path that reaches a person who is not looking. Silenced, every other control degrades to "noticed eventually" |
 | The release | PyPI and GitHub releases, built and signed by `.github/workflows/release.yml` | Everyone who installs it runs it |
 
 ## Who might try
@@ -199,13 +199,15 @@ run after that only refreshes (`etc/mcp_client.py`).
 | TM-62 | D | A corrupt or hostile `alerts.json` holds every alert forever | An unreadable or wrongly shaped state file reads as nothing posted, so the cost is one repeat banner, never silence | Closed |
 | TM-63 | D | Alerts so frequent they get muted | Each alert is posted once, then held for `repeat_days`; a condition that clears and returns is news again | Closed |
 | TM-64 | E | `osascript` resolved from a `PATH` entry someone else can write | Resolved with `shutil.which`. A `PATH` the operator set is the operator's | Out of scope (A2) |
+| TM-65 | D | A failed Wealthfolio push, or a lapsed sign-in, goes unnoticed because no database shows it | Each scheduled step writes how it went to `health.json`, and `alerts` turns a failure or a needed sign-in into a banner the same night (`tests/test_a_failed_step_reaches_a_person.py`) | Closed |
+| TM-66 | D | A corrupt or hostile `health.json` hides a failure, or breaks the alerts run | An unreadable file, or a malformed entry, reads as nothing recorded; a step that cannot write it still exits as it would have. The cost is one night without that alert, and `stale` still backs it | Closed |
 
 ### Scheduled runs
 
 | ID | | Threat | Control | Status |
 | --- | --- | --- | --- | --- |
 | TM-70 | E | A LaunchAgent plist altered to run something else (T1543.001) | It lives in `~/Library/LaunchAgents`, writable only by the operator | Out of scope (A2) |
-| TM-71 | D | A source stops answering and nobody notices | `stale` exits non-zero, and the alerts step turns a stale account into a banner | Closed |
+| TM-71 | D | A source stops answering and nobody notices | `stale` exits non-zero, and the alerts step turns a stale account into a banner, and a failed run or a needed sign-in into one the same night (TM-65) | Closed |
 | TM-72 | S | Ally's bot detection treats StonkSmith as an automated login | Retired in 2.0 with the `ally` scraper and the browser layer. Ally is read through Monarch's official connector, and nothing opens a CDP port | Closed by removal |
 
 ### Code that StonkSmith executes

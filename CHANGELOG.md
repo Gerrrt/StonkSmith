@@ -9,6 +9,21 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **A failed push or a lapsed sign-in reaches you the same night.** The nightly
+  agent already ran `wealthfolio --push` against a self-hosted Wealthfolio, but a
+  push that failed wrote no database, so every account read fresh while the
+  dashboard stood still, and a refused Monarch or Wealthfolio token, a Monarch
+  connection to reconnect, or a disabled SnapTrade connection showed only in the
+  run log until an account went stale a week later. Each broker run and each
+  push now writes how it went to `~/.stonksmith/health.json` (owner-only), and
+  `stonksmithdb alerts` posts *The Wealthfolio push failed* or *The monarch run
+  needs a sign-in or reconnect*, held and forgotten like every other alert. The
+  banner names the step, never an account. `[ALERTS] runs = False` turns it off.
+  See [*Health alerts for the steps
+  themselves*](docs/scheduling.md#health-alerts-for-the-steps-themselves).
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

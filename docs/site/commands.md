@@ -41,7 +41,7 @@ broker name.
 | `stonksmithdb sheet` | Rewrite the Google Sheet from the databases, without scraping | [The sheet](../sheet.md) |
 | `stonksmithdb verify` | Check what a successful sheet write cannot show | [The sheet](../sheet.md) |
 | `stonksmithdb wealthfolio` | Write CSV files for Wealthfolio's importer; `--push` saves each night's snapshot into a running Wealthfolio | [Wealthfolio](../wealthfolio.md) |
-| `stonksmithdb alerts` | A desktop notification for a sharp move, a stale account or drift past its band | [below](#alerts) |
+| `stonksmithdb alerts` | A desktop notification for a sharp move, a stale account, drift past its band, or a scheduled step that failed or needs a sign-in | [below](#alerts) |
 
 ## Keeping it safe
 

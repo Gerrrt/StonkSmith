@@ -80,6 +80,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from stonksmith.etc.health import need_person
 from stonksmith.etc.mcp_client import (
     PROTOCOL_VERSION,
     McpClient,
@@ -980,6 +981,7 @@ def run_push(
         ], False
 
     if not token:
+        need_person(reason=f"No Wealthfolio token is stored; {SETUP_HINT}")
         return [f"[-] No Wealthfolio token is stored; {SETUP_HINT}"], True
 
     if server is not None:
@@ -1026,6 +1028,7 @@ def run_push(
             )
 
         except SignInRequired as e:
+            need_person(reason=f"{e}")
             return [*lines, f"[-] {e}"], True
 
         except (McpError, httpx.HTTPError) as e:
@@ -1079,6 +1082,7 @@ def push_to_server(
             client.initialize()
 
         except SignInRequired as e:
+            need_person(reason=f"{e}")
             return [*lines, f"[-] {e}"], True
 
         except McpError as e:
@@ -1104,6 +1108,7 @@ def push_to_server(
             pushed, failed = push(export=export, mapping=mapping, client=client)
 
         except SignInRequired as e:
+            need_person(reason=f"{e}")
             return [*lines, f"[-] {e}"], True
 
         except (McpError, httpx.HTTPError) as e:

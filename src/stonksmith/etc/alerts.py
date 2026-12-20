@@ -8,7 +8,9 @@ The brief answers "what moved" when somebody opens it, and `stale` answers
 "what stopped" with an exit status nobody reads unless it pages. Neither one
 reaches a person who is not already looking. This does: it reads the same
 databases, applies four rules, and posts one desktop notification when a rule
-fires.
+fires. A fifth rule reads what the databases cannot show -- a scheduled step
+that failed, or one that needs somebody to sign in -- from the file each step
+writes through ``etc/health.py``.
 
 **Every rule reuses an answer that already exists rather than computing its
 own.** The portfolio move is read off the Net Worth series through
@@ -47,6 +49,7 @@ from pathlib import Path
 
 from stonksmith.etc.brief import allocation_breakdown, holding_key, totals_by_date
 from stonksmith.etc.config import AlertSettings
+from stonksmith.etc.health import PUSH_STEP, StepHealth
 from stonksmith.etc.permissions import restrict
 from stonksmith.etc.portfolio import (
     OBSERVED,
@@ -93,7 +96,7 @@ class Alert:
     #: nightly while the condition stands -- a day count, a percentage.
     key: str
 
-    #: "move", "position", "stale", "drift" or "unreadable".
+    #: "move", "position", "stale", "drift", "unreadable", "signin" or "failed".
     kind: str
 
     #: The full sentence, for the printed report and the log.
@@ -387,11 +390,86 @@ def unreadable(portfolio: Portfolio) -> list[Alert]:
     ]
 
 
+def step_label(step: str) -> str:
+    """
+    What a step is called in a sentence.
+    :param step: The name health.py records it under
+    :return: e.g. "The Wealthfolio push" or "The monarch run"
+    :rtype: str
+    """
+
+    if step == PUSH_STEP:
+        return "The Wealthfolio push"
+
+    if step.startswith("broker:"):
+        return f"The {step.removeprefix('broker:')} run"
+
+    return f"The {step} step"
+
+
+def runs(steps: dict[str, StepHealth], today: dt.date, days: int) -> list[Alert]:
+    """
+    Every scheduled step that failed the last time it ran, or needs a person.
+
+    The two gaps the databases cannot show. A failed push writes no database,
+    so the dashboard stops moving and nothing else notices; and a lapsed
+    sign-in shows only as accounts going stale a week later. A step that needs
+    a person is reported as that alone, because "it failed" is then the less
+    useful half of the same news.
+
+    Keyed on the step, so a step that goes on failing is one condition, and one
+    that recovers is forgotten and posts again if it breaks again. An outcome
+    older than the window is skipped: it belongs to a step that no longer runs,
+    and the accounts it fed are `stale`'s to report.
+
+    The summary names the broker, never an account: the reasons can carry
+    account names, and they go to the printed report only.
+    :param steps: Step name to its last outcome, from health.read
+    :param today: The day being reported on
+    :param days: The window, stale_days
+    :return: One alert per step worth one, sign-ins first
+    :rtype: list[Alert]
+    """
+
+    signins: list[Alert] = []
+    failures: list[Alert] = []
+
+    for step, outcome in sorted(steps.items()):
+        if (today - outcome.at.astimezone(dt.UTC).date()).days > days:
+            continue
+
+        label: str = step_label(step=step)
+        on: str = outcome.at.astimezone(dt.UTC).date().isoformat()
+
+        if outcome.needs:
+            signins.append(
+                Alert(
+                    key=f"signin:{step}",
+                    kind="signin",
+                    detail=f"{label} needs you ({on}): {' '.join(outcome.needs)}",
+                    summary=f"{label} needs a sign-in or reconnect",
+                )
+            )
+
+        elif not outcome.ok:
+            failures.append(
+                Alert(
+                    key=f"failed:{step}",
+                    kind="failed",
+                    detail=f"{label} failed on {on}; the nightly log says why.",
+                    summary=f"{label} failed",
+                )
+            )
+
+    return signins + failures
+
+
 def evaluate(
     portfolio: Portfolio,
     settings: AlertSettings,
     today: dt.date,
     allocation: tuple[dict[str, str], dict[str, float], float] | None = None,
+    steps: dict[str, StepHealth] | None = None,
 ) -> list[Alert]:
     """
     Every alert the workspace raises today, most urgent kind first.
@@ -399,12 +477,17 @@ def evaluate(
     :param settings: The [ALERTS] thresholds
     :param today: The day being reported on
     :param allocation: (asset classes, targets, drift band), or None to skip drift
+    :param steps: How each scheduled step last went, or None to skip that rule
     :return: The alerts, unheld
     :rtype: list[Alert]
     """
 
     details: bool = settings.show_details
     found: list[Alert] = unreadable(portfolio=portfolio)
+
+    if settings.runs and steps:
+        found += runs(steps=steps, today=today, days=settings.stale_days)
+
     found += stale(
         portfolio=portfolio, today=today, days=settings.stale_days, details=details
     )

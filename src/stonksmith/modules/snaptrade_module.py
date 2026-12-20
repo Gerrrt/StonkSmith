@@ -33,6 +33,7 @@ from typing import Any, ClassVar
 
 from stonksmith.etc.connection import Connection
 from stonksmith.etc.context import BrokerDbProtocol, Context, SnapshotDbProtocol
+from stonksmith.etc.health import need_person
 from stonksmith.etc.portfolio import normalize_label
 from stonksmith.etc.portfolio_sheet import sync
 from stonksmith.etc.records import AccountIdentity, Holding, Transaction
@@ -49,6 +50,28 @@ LIABILITY_CATEGORIES = frozenset({"LOC"})
 #: Account statuses that still represent money you have. ``None`` is accepted
 #: too -- several brokerages never populate it.
 LIVE_STATUSES = frozenset({"open"})
+
+#: The words a skip reason carries when an account's connection is disabled.
+#: One constant, so on_login can tell that reason from the others.
+CONNECTION_DISABLED: str = "its connection has been disabled since"
+
+
+def flag_disabled(skipped: list[str]) -> None:
+    """
+    Tell etc/health.py when a skip needs a person rather than a retry.
+    :param skipped: The skip reasons select_accounts returned
+    """
+
+    # The expiry docs/scheduling.md describes: not an error at the API, and
+    # not a failed run while another connection still syncs, so without
+    # this it surfaces only as accounts going stale a week later.
+    if any(CONNECTION_DISABLED in reason for reason in skipped):
+        need_person(
+            reason=(
+                "A SnapTrade connection is disabled: relink it with "
+                "uv run python scripts/snaptrade_register.py link."
+            )
+        )
 
 
 def holdings_status(account: dict[str, Any]) -> dict[str, Any]:
@@ -476,7 +499,7 @@ def select_accounts(
 
         if connection.get("disabled"):
             skipped.append(
-                f"Skipped {label}: its connection has been disabled since "
+                f"Skipped {label}: {CONNECTION_DISABLED} "
                 f"{connection.get('disabled_date') or 'an unknown date'}, so the "
                 "balance SnapTrade returns is the last one it cached."
             )
@@ -893,6 +916,8 @@ class SnapTradeModule:
 
         for reason in skipped:
             context.log.fail(msg=reason)
+
+        flag_disabled(skipped=skipped)
 
         if not rows:
             context.log.fail(

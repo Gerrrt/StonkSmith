@@ -408,14 +408,20 @@ as TSP's, get tonight's price from StonkSmith in the same step.
 - **It fails when an account you named was not pushed**: a symbol Wealthfolio
   does not hold yet, a preview Wealthfolio refused, or a token it rejected. A
   dashboard quietly going stale is the thing this step exists to stop.
+- **A failure is an alert, not only an exit status.** The push writes how it went
+  to `~/.stonksmith/health.json`, and the alerts step after it posts when it
+  failed. A failed push writes no database, so without this every account would
+  read fresh in `stale` while the dashboard stood still. See
+  [*Health alerts for the steps themselves*](#health-alerts-for-the-steps-themselves).
 
 ### The alerts step is the one that reaches a person
 
 `stale` fails the run, and a failed run reaches whoever reads the exit status. On a
 laptop running a LaunchAgent that is usually nobody: the log is written and the
 night goes on. `stonksmithdb alerts` is the last entry because it is the one that
-reaches somebody who is not looking. It reads the same databases and posts one macOS
-notification when any of four things is true:
+reaches somebody who is not looking. It reads the same databases, and how the
+night's other steps went, and posts one macOS notification when any of five things
+is true:
 
 | Rule | Fires when | Configured by |
 | --- | --- | --- |
@@ -423,6 +429,7 @@ notification when any of four things is true:
 | Position move | one position's **price** moved at least `position_move`% between its two latest snapshots | `[ALERTS] position_move`, 10 |
 | Stale account | the same rule as `stale`, over `stale_days` | `[ALERTS] stale_days`, 7 |
 | Allocation drift | a targeted class sits more than the band from its target | `[ALLOCATION] targets` and `drift_band` |
+| A step failed, or needs you | a broker run or the Wealthfolio push failed the last time it ran, or said a person must sign in or reconnect | `[ALERTS] runs`, on |
 
 A database that would not open is an alert too, and fails the run as it does for
 `sheet` and `stale`. An alert firing does not fail the run: firing is the command
@@ -458,6 +465,49 @@ literal and whatever follows runs as AppleScript, `do shell script` included. Th
 here is fixed and takes the text as `argv`, with no shell between Python and `osascript`.
 `tests/test_alerts_post_once_and_say_little.py` posts a name with a quote in it and
 checks it arrived as an argument.
+
+#### Health alerts for the steps themselves
+
+The first four rules read the databases, and a database only shows what a step
+wrote. Three failures write nothing, and were reported only by the run log,
+which on a laptop nobody reads:
+
+- **A Wealthfolio push that failed.** The server was down, the certificate did not
+  verify, an account could not be saved. Every account still reads fresh in
+  `stale`, and the dashboard stands still.
+- **A sign-in that lapsed.** Monarch refusing the refresh token, or a Wealthfolio
+  token that was revoked or never stored. The run fails every night until a person
+  acts, and nothing but the log says which person action it is.
+- **A connection that needs reconnecting while the run still works.** A SnapTrade
+  connection disabled, or a Monarch institution flagged for reconnection, while
+  another account on the same run syncs. The run exits `0`, and the account shows
+  up as stale a week later.
+
+So every broker run (`stonksmith <broker> …`) and every `wealthfolio --push`
+writes one line to `~/.stonksmith/health.json` when it finishes: whether it
+exited `0`, and what a person has to do, if anything. The alerts step reads it:
+
+| The step's last run | Banner |
+| --- | --- |
+| Needs a person | *The monarch run needs a sign-in or reconnect* |
+| Failed, and needs no person | *The Wealthfolio push failed* |
+| Worked | nothing, and a standing alert for it is forgotten |
+
+**A needed person is narrower than a failure.** A site that was down tonight
+fails tonight and works tomorrow; a refused token is refused every night until it
+is replaced. So only the places that know no later run can work say so: the
+Monarch broker when it is not signed in or its refresh is refused, the Monarch
+module when a connection needs reconnecting, the SnapTrade module when a
+connection is disabled, and the push when its token is missing or refused. The
+printed report carries what to do; the banner names the step and never an
+account.
+
+**An outcome older than `stale_days` is not reported.** It belongs to a step that
+no longer runs, and the accounts it fed are `stale`'s to report. `alerts peek`
+shows these alerts like the others, and `[ALERTS] runs = False` turns the rule
+off. The file is owner-only and written by rename, like `alerts.json`; one that
+will not parse reads as nothing recorded, and a step that cannot write it exits
+as it would have.
 
 Two more things worth knowing before the first night:
 
