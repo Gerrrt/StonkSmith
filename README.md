@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 2.1.0
-Codename: Felix Leiter
+Version : 2.2.0
+Codename: Fred Weasley
 
 Brokers:
   Available Brokers
