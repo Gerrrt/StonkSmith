@@ -28,6 +28,7 @@ import webbrowser
 from typing import Any
 
 from stonksmith.etc.api_connection import ApiConnection
+from stonksmith.etc.health import need_person
 from stonksmith.etc.logger import StonkSmithAdapter
 from stonksmith.etc.secrets import get_secret, keyring_key, set_secret
 
@@ -155,10 +156,12 @@ class MonarchBroker(ApiConnection):
 
             except McpError as e:
                 self.logger.fail(msg=f"{e} {SIGN_IN_HINT}")
+                need_person(reason=f"Monarch needs a sign-in. {SIGN_IN_HINT}")
                 return False
 
             if stored is None:
                 self.logger.fail(msg=f"Monarch is not signed in. {SIGN_IN_HINT}")
+                need_person(reason=f"Monarch needs a sign-in. {SIGN_IN_HINT}")
                 return False
 
         self.client = McpClient(
@@ -183,6 +186,7 @@ class MonarchBroker(ApiConnection):
 
         except SignInRequired as e:
             self.logger.fail(msg=f"Monarch needs a sign-in: {e} {SIGN_IN_HINT}")
+            need_person(reason=f"Monarch needs a sign-in. {SIGN_IN_HINT}")
             return False
 
         except (McpError, httpx.HTTPError) as e:

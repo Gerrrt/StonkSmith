@@ -456,7 +456,8 @@ week old. That is the one question a schedule cannot otherwise ask: every other
 step reports when it *breaks*, and none reports when it stops happening.
 
 Get a desktop notification when something needs you — a sharp portfolio or
-position move, an account gone stale, or an asset class past its drift band:
+position move, an account gone stale, an asset class past its drift band, or a
+scheduled step that failed or needs you to sign in again:
 
 ```bash
 uv run stonksmithdb alerts        # post anything new

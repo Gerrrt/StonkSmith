@@ -213,6 +213,10 @@ def main(args: Namespace) -> int:
             if not run_ok:
                 exit_code = 1
 
+            # After the run and not for an interrupt: a cancelled run says
+            # nothing about whether the broker works. etc/health.py is why.
+            record_health(broker_name=broker_name, ok=exit_code == 0)
+
         except KeyboardInterrupt:
             # 128 + SIGINT, the shell convention, and distinguishable from the 1
             # a real failure returns: a scheduler should page on 1 and shrug at
@@ -224,6 +228,28 @@ def main(args: Namespace) -> int:
 
     db_engine.dispose()
     return exit_code
+
+
+def record_health(broker_name: str, ok: bool) -> None:
+    """
+    Write how this broker run went, for `stonksmithdb alerts` to read.
+
+    With whatever the broker said needs a person, so a lapsed sign-in is a
+    sign-in alert the same night rather than a stale account a week later.
+    :param broker_name: The broker that ran
+    :param ok: Whether the run exits 0
+    """
+
+    from stonksmith.etc import health
+    from stonksmith.etc.paths import health_path
+
+    health.record(
+        path=health_path,
+        workspace=get_workspace(),
+        step=f"broker:{broker_name}",
+        ok=ok,
+        needs=health.taken(),
+    )
 
 
 def cli_entry() -> int:

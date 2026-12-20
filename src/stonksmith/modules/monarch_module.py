@@ -30,9 +30,34 @@ from typing import Any, ClassVar
 
 from stonksmith.etc.connection import Connection
 from stonksmith.etc.context import Context, SnapshotDbProtocol
+from stonksmith.etc.health import need_person
 from stonksmith.etc.portfolio_sheet import sync
 from stonksmith.etc.records import AccountIdentity, Holding
 from stonksmith.helpers.normalize import to_amount, to_iso_date
+
+#: The words a skip reason carries when an account's connection is broken. One
+#: constant, so on_login can tell that reason from the others without a second
+#: health check that could disagree with select_accounts about which accounts
+#: it skipped.
+NEEDS_RECONNECT: str = "its Monarch connection needs reconnecting"
+
+
+def flag_reconnects(skipped: list[str]) -> None:
+    """
+    Tell etc/health.py when a skip needs a person rather than a retry.
+    :param skipped: The skip reasons select_accounts returned
+    """
+
+    # Not a failure while other accounts still sync, which is exactly why
+    # it is said here: the run exits 0, and the account only goes stale a
+    # week from now. etc/health.py turns this into tonight's alert.
+    if any(NEEDS_RECONNECT in reason for reason in skipped):
+        need_person(
+            reason=(
+                "A Monarch connection needs reconnecting: open Monarch and "
+                "reconnect the institution it flags."
+            )
+        )
 
 
 def sync_times(connections: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -115,7 +140,7 @@ def select_accounts(
 
         if state.get("broken"):
             skipped.append(
-                f"{name}: its Monarch connection needs reconnecting, so the "
+                f"{name}: {NEEDS_RECONNECT}, so the "
                 "balance Monarch holds is frozen. Reconnect it in Monarch."
             )
             continue
@@ -346,6 +371,8 @@ class MonarchModule:
 
         for reason in skipped:
             context.log.fail(msg=reason)
+
+        flag_reconnects(skipped=skipped)
 
         if not rows:
             context.log.fail(msg="No Monarch account to record. Nothing was written.")
