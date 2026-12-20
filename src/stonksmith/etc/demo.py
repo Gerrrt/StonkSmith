@@ -7,7 +7,8 @@ demo.py: The whole tool, run against a household that does not exist.
 ``uv run stonksmith-demo`` builds a throwaway home directory, fills a workspace
 with ninety days of invented accounts, and runs the read-only commands against
 it -- the morning brief, the freshness check, the allocation and fee audit,
-the tax-loss harvest finder and the retirement projection -- so anyone can
+the tax-loss harvest finder, the cash flow and the retirement projection -- so
+anyone can
 see what StonkSmith produces without a brokerage login, a Google account or a
 single real figure.
 
@@ -315,6 +316,75 @@ def write_history(workspace: Path, through: dt.date, seed: int = 1776) -> None:
         db.shutdown_db()
 
 
+#: Calendar months of invented cash flow, the current one included -- what
+#: `stonksmith monarch -M cashflow` reads by default.
+CASH_FLOW_MONTHS = 13
+
+#: The invented household's spending, by Monarch category group, as a share
+#: of a month's spending.
+SPENDING_GROUPS: tuple[tuple[str, float], ...] = (
+    ("Fixed Costs", 0.55),
+    ("Guilt-Free", 0.25),
+    ("Auto & Transport", 0.12),
+    ("Health & Wellness", 0.08),
+)
+
+
+def write_cash_flow(workspace: Path, today: dt.date, seed: int = 1776) -> None:
+    """
+    Write a year of invented monthly cash flow into the Monarch database.
+
+    Through BrokerDatabase first, so the file is the Monarch broker's database
+    with its account tables in place, as a real one is -- a file holding only
+    the cash-flow tables would be given them by the first reader to open it,
+    and a read-only command would then have written.
+    :param workspace: The workspace directory
+    :param today: The date the months run up to
+    :param seed: The random seed
+    """
+
+    from stonksmith.etc.broker_db import BrokerDatabase
+    from stonksmith.etc.cashflow import Reading, build_months, save, window
+    from stonksmith.etc.infrastructure import create_db_engine
+
+    db = BrokerDatabase(
+        db_engine=create_db_engine(db_path=workspace / "monarch.db"), broker="monarch"
+    )
+    rng = random.Random(f"{seed}-cash-flow")  # noqa: S311 -- not crypto
+    start, _ = window(today, CASH_FLOW_MONTHS)
+    income: dict[str, float] = {}
+    spending: dict[tuple[str, str], float] = {}
+    readings: list[Reading] = []
+    worth: float = 180_000.0
+
+    for offset in range(CASH_FLOW_MONTHS):
+        index: int = start.year * 12 + start.month - 1 + offset
+        month: dt.date = dt.date(index // 12, index % 12 + 1, 1)
+        paid: float = 7_200.0 if month.month != 12 else 9_000.0
+        spent: float = round(rng.uniform(5_200.0, 6_600.0), 2)
+
+        if month.year == today.year and month.month == today.month:
+            # Part of a month: most of the pay, a fraction of the spending.
+            paid, spent = paid / 2, round(spent * today.day / 31, 2)
+
+        income[month.isoformat()] = paid
+
+        for name, share in SPENDING_GROUPS:
+            spending[(month.isoformat(), name)] = round(spent * share, 2)
+
+        readings.append(Reading(day=month.isoformat(), net_worth=round(worth, 2)))
+        worth += paid - spent + rng.uniform(-1_500.0, 2_500.0)
+
+    save(
+        engine=db.db_engine,
+        months=build_months(income=income, spending=spending, today=today),
+        groups=spending,
+        readings=readings,
+        fetched_at=f"{today.isoformat()} 06:00:00",
+    )
+    db.shutdown_db()
+
+
 def seed_home(home: Path, through: dt.date) -> None:
     """
     Lay down the config, the pay-table cache and the first stretch of history.
@@ -350,6 +420,7 @@ def seed_home(home: Path, through: dt.date) -> None:
         shutil.copy(FIXTURE_PAGE, root / PAY_PAGE)
 
     write_history(workspace=workspace, through=through)
+    write_cash_flow(workspace=workspace, today=dt.datetime.now(tz=dt.UTC).date())
 
 
 def run(home: Path, label: str, *args: str) -> int:
@@ -476,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
         run(home, "stonksmithdb stale", db, "stale"),
         run(home, "stonksmithdb audit", db, "audit"),
         run(home, "stonksmithdb harvest", db, "harvest"),
+        run(home, "stonksmithdb cashflow", db, "cashflow"),
     ]
 
     if (home / ".stonksmith" / PAY_PAGE).exists():

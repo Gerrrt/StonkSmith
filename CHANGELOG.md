@@ -9,6 +9,25 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **A cash-flow view: income, spending, saving and net worth by month.**
+  StonkSmith recorded what is held and nothing about what moves.
+  `stonksmith monarch -M cashflow` reads each month's income and spending by
+  category group, and Monarch's monthly net-worth readings, through the same
+  `mcp:read` sign-in the account sync uses, and stores them in `monarch.db`.
+  `stonksmithdb cashflow` shows them offline, with the savings rate over the
+  newest 12 full months and where the spending went. The month in progress is
+  shown, starred, and left out of every average. See
+  [`docs/cashflow.md`](docs/cashflow.md).
+- **`[RETIREMENT] monthly_contribution = measured`** projects the average
+  monthly saving Monarch's cash flow shows instead of a typed figure, and fails
+  with fewer than six full months rather than projecting from one. Without it,
+  `retirement` prints the measured spending and saving beside the stated
+  figures, and `target_income` restated in today's dollars, and changes no
+  number. See
+  [*With the retirement projection*](docs/cashflow.md#with-the-retirement-projection).
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

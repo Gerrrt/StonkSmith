@@ -40,6 +40,7 @@ from stonksmith.loaders.brokerloader import BrokerLoader
 #: cannot notice something leaving it.
 SHIPPED_BROKERS = ("manual", "monarch", "schwab529plan", "snaptrade", "tsp")
 SHIPPED_MODULES = (
+    "cashflow_module.py",
     "manual_module.py",
     "monarch_module.py",
     "schwab529plan_module.py",

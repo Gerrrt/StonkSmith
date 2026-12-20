@@ -1548,6 +1548,9 @@ class RetirementSettings:
     years_in_retirement: int = 30
     #: Paths the simulation runs.
     simulations: int = 5000
+    #: ``monthly_contribution = measured``: take the contribution from the
+    #: saving Monarch's cash flow shows, rather than from a typed figure.
+    measured_contribution: bool = False
 
 
 def _promotions(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1755,6 +1758,7 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
     disability, medical_on, tdrl = _medical(
         text=text, retire_on=retire_on, problems=problems
     )
+    measured: bool = text("monthly_contribution").lower() == "measured"
 
     return (
         RetirementSettings(
@@ -1763,7 +1767,9 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
             promotions=tuple(promotions),
             raise_percent=number("raise_percent", 3.0, 0.0, 25.0),
             return_percent=number("return_percent", 6.0, -50.0, 50.0),
-            monthly_contribution=number("monthly_contribution", 0.0, 0.0, 1e7),
+            monthly_contribution=(
+                0.0 if measured else number("monthly_contribution", 0.0, 0.0, 1e7)
+            ),
             exclude_accounts=tuple(
                 line.strip()
                 for line in text("exclude_accounts").splitlines()
@@ -1777,6 +1783,7 @@ def get_retirement() -> tuple[RetirementSettings | None, list[str]]:
             inflation_percent=number("inflation_percent", 2.5, -10.0, 25.0),
             years_in_retirement=whole("years_in_retirement", 30, 1, 80),
             simulations=whole("simulations", 5000, 100, 100_000),
+            measured_contribution=measured,
         ),
         problems,
     )
