@@ -26,6 +26,10 @@ the two disagree.
 - **The user guide moves to [stonksmith.g3rt.com](https://stonksmith.g3rt.com/).**
   The README's banner link and the package's `Documentation` URL point there,
   and GitHub redirects the old `gerrrt.github.io/StonkSmith/` address to it.
+- **The user guide shows the cash-flow and retirement views.** Screenshots of
+  `stonksmithdb cashflow` and `stonksmithdb retirement`, run against
+  `stonksmith-demo`'s invented household, sit on the home page and in
+  [Cash flow](docs/cashflow.md) and [Retirement projection](docs/retirement.md).
 
 ## [2.2.0] - 2026-12-20
 

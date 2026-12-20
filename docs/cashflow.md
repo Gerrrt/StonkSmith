@@ -14,6 +14,10 @@ It reads through the same Monarch sign-in the account sync uses, under the same
 `mcp:read` grant. If `stonksmith monarch -M monarch` already works, this needs
 no setup. See [Monarch](brokers.md#monarch) for the sign-in.
 
+![stonksmithdb cashflow, run against the demo's invented household](images/cashflow-demo.png)
+
+*`stonksmithdb cashflow` from `stonksmith-demo`. Every figure is invented.*
+
 ## What it reads
 
 Three read-only tools, once each per run:

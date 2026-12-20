@@ -16,6 +16,11 @@ databases. No login, no network, and it changes no balance or database.
 
 Every figure above is synthetic.
 
+The whole report, with the Monte Carlo odds and a medical retirement set beside
+the regular one, as `stonksmith-demo` prints it for its invented household:
+
+![stonksmithdb retirement, run against the demo's invented household](images/retirement-demo.png)
+
 ## Setting it up
 
 1. Set `[TSP] fund`, `rank`, `basd`, `member_contribution` and
