@@ -9,6 +9,12 @@ the two disagree.
 
 ## [Unreleased]
 
+### Changed
+
+- **The user guide moves to [stonksmith.g3rt.com](https://stonksmith.g3rt.com/).**
+  The README's banner link and the package's `Documentation` URL point there,
+  and GitHub redirects the old `gerrrt.github.io/StonkSmith/` address to it.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

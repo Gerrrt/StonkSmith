@@ -66,6 +66,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/Gerrrt/StonkSmith"
+Documentation = "https://stonksmith.g3rt.com/"
 Repository = "https://github.com/Gerrrt/StonkSmith"
 Changelog = "https://github.com/Gerrrt/StonkSmith/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Gerrrt/StonkSmith/issues"

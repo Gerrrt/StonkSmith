@@ -25,7 +25,7 @@
   <p align="center">
     One sheet to rule them all. <em>“how much money do I actually have?”</em>
     <br />
-    <a href="#usage"><strong>Explore the docs »</strong></a>
+    <a href="https://stonksmith.g3rt.com/"><strong>Read the user guide »</strong></a>
     <br />
     <br />
     <a href="https://github.com/Gerrrt/StonkSmith/issues/new">Report Bug</a>

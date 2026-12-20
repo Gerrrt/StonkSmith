@@ -4,6 +4,12 @@ name: Site
 # configuration reference and SECURITY.md -- to GitHub Pages, rendered by
 # scripts/build_site.py. The markdown and the shipped config are the source;
 # this only runs when one of them, the builder or this file changes on main.
+#
+# It is served at https://stonksmith.g3rt.com/. The custom domain is set in
+# Settings > Pages, not by a CNAME file: a site deployed by Actions ignores
+# one. The builder writes only relative links, so the same artifact works at
+# the domain and at the old gerrrt.github.io/StonkSmith/ path, which GitHub
+# redirects to the domain.
 on:
   push:
     branches: [main]
