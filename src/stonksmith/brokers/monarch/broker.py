@@ -13,15 +13,17 @@ unofficial GraphQL libraries do. The MCP connector is the interface Monarch
 publishes for exactly this -- a signed-in tool reading the user's own accounts
 -- and it signs in through OAuth, so StonkSmith never sees the Monarch password.
 
-**Read-only by construction.** The only tools called are three readers:
-GetConnectionHealth, GetAccounts and GetInvestments, and the sign-in asks for
-``mcp:read`` alone (SCOPES below). Monarch's consent screen offers read-only as
+**Read-only by construction.** The only tools called are readers:
+GetConnectionHealth, GetAccounts and GetInvestments for the account sync, and
+GetCashFlow and GetNetWorthHistory for the cash-flow module. The sign-in asks
+for ``mcp:read`` alone (SCOPES below). Monarch's consent screen offers read-only as
 its default; choose it.
 
 BrokerLoader imports this file by path and reads the module-level ``Broker``
 alias at the bottom, so imports here must be absolute.
 """
 
+import json
 import webbrowser
 from typing import Any
 
@@ -49,8 +51,14 @@ CLIENT_NAME = "StonkSmith"
 SCOPES: tuple[str, ...] = ("mcp:read",)
 
 #: Every Monarch tool takes an intent, which Monarch records for its data
-#: providers. Generic, and the same on every call.
+#: providers. Generic: one per kind of read, never anything about the person.
 INTENT = "investment_tracking"
+
+#: The intent of the cash-flow module's reads.
+CASH_FLOW_INTENT = "cash_flow_planning"
+
+#: The intent of the net-worth read.
+NET_WORTH_INTENT = "net_worth_tracking"
 
 SIGN_IN_HINT = (
     "Sign in once, by hand: uv run stonksmith monarch -M monarch --sign-in. "
@@ -187,9 +195,11 @@ class MonarchBroker(ApiConnection):
 
         return True
 
-    def _call(self, name: str, **arguments: Any) -> dict[str, Any]:
+    def _call(
+        self, name: str, intent: str = INTENT, **arguments: Any
+    ) -> dict[str, Any]:
         payload: Any = self.client.call_tool(
-            name=name, arguments={"intent": INTENT, **arguments}
+            name=name, arguments={"intent": intent, **arguments}
         )
 
         return payload if isinstance(payload, dict) else {}
@@ -238,6 +248,54 @@ class MonarchBroker(ApiConnection):
         """
 
         return _records(self._call("GetInvestments", accounts=names).get("investments"))
+
+    def fetch_cash_flow(
+        self, start: str, end: str, category_type: str, group_by_entity: str = ""
+    ) -> dict[str, Any]:
+        """
+        Monarch's cash flow, bucketed by month, for one kind of category.
+
+        Pending transactions are left out: their amounts still change, and a
+        stored month would keep whatever a pending charge said on the night.
+        :param start: First day, YYYY-MM-DD
+        :param end: Last day, YYYY-MM-DD
+        :param category_type: "income" or "expense"
+        :param group_by_entity: Also split each month, e.g. "category_group"
+        :return: GetCashFlow's answer
+        :rtype: dict[str, Any]
+        """
+
+        query: dict[str, str] = {"group_by_time": "month"}
+
+        if group_by_entity:
+            query["group_by_entity"] = group_by_entity
+
+        return self._call(
+            "GetCashFlow",
+            intent=CASH_FLOW_INTENT,
+            start_date=start,
+            end_date=end,
+            base_query=json.dumps(query),
+            filters=json.dumps({"category_type": category_type}),
+            exclude_pending=True,
+        )
+
+    def fetch_net_worth(self, start: str, end: str) -> dict[str, Any]:
+        """
+        Monarch's monthly net-worth readings over a span.
+        :param start: First day, YYYY-MM-DD
+        :param end: Last day, YYYY-MM-DD
+        :return: GetNetWorthHistory's answer
+        :rtype: dict[str, Any]
+        """
+
+        return self._call(
+            "GetNetWorthHistory",
+            intent=NET_WORTH_INTENT,
+            start_date=start,
+            end_date=end,
+            interval="month",
+        )
 
     def teardown(self) -> None:
         """Close the HTTP client."""

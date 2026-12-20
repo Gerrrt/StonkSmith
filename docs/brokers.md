@@ -429,6 +429,8 @@ Monarch ever refuses that, it fails the run with one line asking for another
 Three read-only tools, once each: `GetConnectionHealth` for each account's last
 sync, `GetAccounts` for the balance, and `GetInvestments` for the positions.
 Monarch meters connector use weekly, and three calls a night is far inside it.
+The cash-flow module, `-M cashflow`, makes three more read-only calls of its
+own; see [Cash flow](cashflow.md).
 
 - **The value is Monarch's balance**, which includes cash the positions do not.
 - **As Of is Monarch's own last sync of the account**, not the run's clock, so

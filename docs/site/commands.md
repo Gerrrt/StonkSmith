@@ -31,6 +31,7 @@ broker name.
 | `stonksmithdb stale` | Report any account nothing has refreshed in a week | [below](#stale) |
 | `stonksmithdb audit` | The asset mix across every account, one index held under several tickers, and what the funds cost | [Audit](../audit.md) |
 | `stonksmithdb harvest` | Losses in taxable accounts worth harvesting, and the purchases that would make one a wash sale | [Harvest](../harvest.md) |
+| `stonksmithdb cashflow` | Income, spending, saving and net worth by month, as Monarch reports them | [Cash flow](../cashflow.md) |
 | `stonksmithdb retirement` | A military retired pension beside the portfolio, and the odds the two fund a target income | [Retirement](../retirement.md) |
 | `stonksmithdb dividends` | Refresh what each holding pays per share, for the brief | [The brief](../brief.md#two-dividend-figures-and-they-are-not-the-same-claim) |
 

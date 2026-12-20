@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from stonksmith.etc.cashflow import CashFlow, Summary, trailing
 from stonksmith.etc.config import (
     RetirementSettings,
     get_config,
@@ -66,6 +67,11 @@ from stonksmith.helpers.schedule import posting_dates
 #: The withdrawal rate the summary line uses to put a portfolio in the same
 #: units as a pension. A rule of thumb, labelled as one wherever it is printed.
 WITHDRAWAL_PERCENT = 4.0
+
+#: Full months of cash flow ``monthly_contribution = measured`` stands on.
+#: Fewer is a season rather than a habit: one month with a bonus in it, or one
+#: with a car repair, would set thirty years of deposits.
+MEASURED_MIN_MONTHS = 6
 
 #: How to get a pay page cached. The TSP broker stops before fetching one
 #: unless its fund and both contribution percentages are set, so naming only
@@ -1297,12 +1303,110 @@ def _months_apart(first: dt.date, second: dt.date) -> str:
     return f"{abs(months)} months {'earlier' if months > 0 else 'later'}"
 
 
-def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) -> Report:
+def describe_cash_flow(
+    settings: RetirementSettings,
+    career: Career,
+    cashflow: CashFlow | None,
+    today: dt.date,
+    report: Report,
+) -> RetirementSettings | None:
+    """
+    What Monarch's cash flow says beside the stated figures, and the measured
+    contribution when ``monthly_contribution = measured`` asks for it.
+
+    The spending line is there to be held against target_income, which is in
+    retirement-date dollars: the two are only comparable once the target is
+    brought back to today's, so that is printed too rather than left to the
+    reader.
+    :param settings: [RETIREMENT]
+    :param career: Dates the projection runs between
+    :param cashflow: What `stonksmith monarch -M cashflow` stored, or None
+    :param today: The date the projection starts from
+    :param report: Where the lines go
+    :return: The settings to project with, or None when measured was asked
+        for and there is too little to measure
+    :rtype: RetirementSettings | None
+    """
+
+    summary: Summary | None = trailing(cashflow=cashflow) if cashflow else None
+
+    if summary is not None:
+        rate: str = (
+            f" ({summary.rate * 100:.0f}% of income)"
+            if summary.rate is not None
+            else ""
+        )
+        report.say(
+            mark="+",
+            text=(
+                f"Cash flow: {summary.months} full month(s) to {summary.last[:7]} "
+                f"in Monarch, spending ${summary.yearly_spending:,.0f}/yr and "
+                f"saving ${summary.monthly_saved:,.0f}/mo{rate}"
+            ),
+        )
+
+        if settings.target_income is not None:
+            years: float = max(0.0, (career.retire_on - today).days / 365.25)
+            now: float = settings.target_income / (
+                (1 + settings.inflation_percent / 100) ** years
+            )
+            report.say(
+                mark="*",
+                text=(
+                    f"target_income ${settings.target_income:,.0f} in "
+                    f"{career.retire_on} dollars is about ${now:,.0f} today at "
+                    f"{settings.inflation_percent:g}% inflation, beside "
+                    f"${summary.yearly_spending:,.0f}/yr spent now."
+                ),
+            )
+
+    if not settings.measured_contribution:
+        return settings
+
+    if summary is None or summary.months < MEASURED_MIN_MONTHS:
+        held: str = "none is stored" if summary is None else f"{summary.months} are"
+        report.fail(
+            "monthly_contribution = measured needs at least "
+            f"{MEASURED_MIN_MONTHS} full months of Monarch cash flow, and {held}. "
+            "Run `stonksmith monarch -M cashflow`, or give a figure."
+        )
+        return None
+
+    saved: float = max(0.0, summary.monthly_saved)
+
+    if summary.monthly_saved <= 0:
+        report.say(
+            mark="!",
+            text=(
+                "monthly_contribution = measured: Monarch shows spending at or "
+                "above income, so nothing is added outside the TSP."
+            ),
+        )
+
+    else:
+        report.say(
+            mark="+",
+            text=(
+                f"monthly_contribution: ${saved:,.0f}/mo, measured from Monarch "
+                f"({summary.first[:7]} to {summary.last[:7]})"
+            ),
+        )
+
+    return dataclasses.replace(settings, monthly_contribution=saved)
+
+
+def build(
+    portfolio: Portfolio,
+    today: dt.date,
+    root: Path = stonksmith_path,
+    cashflow: CashFlow | None = None,
+) -> Report:
     """
     The whole report.
     :param portfolio: The workspace as read
     :param today: The date the projection starts from
     :param root: Where the pay-table cache lives, for tests
+    :param cashflow: Monarch's stored cash flow, or None when none is read
     :return: The lines, and whether the run failed
     :rtype: Report
     """
@@ -1314,6 +1418,14 @@ def build(portfolio: Portfolio, today: dt.date, root: Path = stonksmith_path) ->
         return report
 
     settings, career, tables, percent = ready
+    measured: RetirementSettings | None = describe_cash_flow(
+        settings=settings, career=career, cashflow=cashflow, today=today, report=report
+    )
+
+    if measured is None:
+        return report
+
+    settings = measured
     pay_for, table_year = pricer(
         career=career, tables=tables, raise_percent=settings.raise_percent
     )

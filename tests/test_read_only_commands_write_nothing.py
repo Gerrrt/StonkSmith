@@ -68,7 +68,8 @@ class ReadOnlyCommands(unittest.TestCase):
 
     def test_each_read_only_command_writes_nothing(self) -> None:
         self.assertEqual(
-            READ_ONLY_COMMANDS, {"stale", "retirement", "audit", "harvest"}
+            READ_ONLY_COMMANDS,
+            {"stale", "retirement", "audit", "harvest", "cashflow"},
         )
 
         for command in sorted(READ_ONLY_COMMANDS):

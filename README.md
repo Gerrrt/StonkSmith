@@ -484,6 +484,18 @@ Monte Carlo that counts the pension as a floor and asks how often the portfolio
 funds the rest. What it computes, and every assumption it prints, is
 [`docs/retirement.md`](docs/retirement.md).
 
+See what comes in and goes out each month, where the spending went, and the
+savings rate and net worth beside it, read from Monarch through the same
+read-only sign-in:
+
+```bash
+uv run stonksmith monarch -M cashflow
+uv run stonksmithdb cashflow
+```
+
+`[RETIREMENT] monthly_contribution = measured` then projects the saving Monarch
+measures rather than a figure you type. See [`docs/cashflow.md`](docs/cashflow.md).
+
 See the mix across every account at once, one index held under several tickers,
 and what the funds cost a year, with any fund above a threshold named:
 

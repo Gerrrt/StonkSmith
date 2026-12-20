@@ -100,7 +100,10 @@ month is counted whole, which credits a few days of growth the money has not
 had yet. Each month adds
 `[TSP] member_contribution` plus `agency_contribution` as a percentage of
 projected basic pay for the month being worked, plus `monthly_contribution`,
-posting on `[TSP] contribution_day` (the last day of the month when unset). A
+posting on `[TSP] contribution_day` (the last day of the month when unset).
+`monthly_contribution = measured` takes that figure from the saving Monarch's
+cash flow shows instead; see
+[*With the retirement projection*](cashflow.md#with-the-retirement-projection). A
 posting on or before today is already in the balance, as the TSP accrual
 counts it, so it is not added again. That only holds when the TSP units
 reach the latest posting. Coverage is read from the holdings' units-as-of dates,
