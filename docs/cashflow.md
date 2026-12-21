@@ -129,6 +129,14 @@ The command reaches no network, needs no login and writes nothing. It opens
 `monarch.db` read-only, so it cannot create the file. It is one of the
 `READ_ONLY_COMMANDS`. It exits non-zero when nothing has been read yet.
 
+## In the morning brief
+
+Once a cash flow is stored, `stonksmithdb brief` carries a **Saving** card: the
+newest full month's saving and rate, the trailing savings rate, and Monarch's
+net worth with its month-end trend. It reads the same stored rows, with the
+same `savings_groups`, so it shows the same figures as this view. See
+[*What you saved, from Monarch*](brief.md#what-you-saved-from-monarch).
+
 ## With the retirement projection
 
 Once a full month is stored, `stonksmithdb retirement` prints a line from it,

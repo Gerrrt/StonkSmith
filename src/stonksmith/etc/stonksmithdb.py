@@ -6,6 +6,7 @@ import cmd
 import configparser
 import datetime as dt
 import shlex
+import sqlite3
 from pathlib import Path
 from sys import argv
 from typing import TYPE_CHECKING, Any
@@ -732,11 +733,14 @@ class StonkSmithDBMenu(cmd.Cmd):
             write_baseline,
         )
         from stonksmith.etc.brief_html import render
+        from stonksmith.etc.cashflow import CashFlow, count_as_saving
+        from stonksmith.etc.cashflow import load as load_cashflow
         from stonksmith.etc.config import (
             get_brief_keep_days,
             get_brief_min_position,
             get_brief_movers,
             get_brief_open_browser,
+            get_monarch_savings_groups,
         )
         from stonksmith.etc.dividends import Dividends, read_cache
         from stonksmith.etc.paths import baseline_path, dividends_path, reports_path
@@ -744,6 +748,7 @@ class StonkSmithDBMenu(cmd.Cmd):
         from stonksmith.etc.portfolio import (
             Portfolio,
             read_workspace,
+            workspace_path,
         )
 
         asked: set[str] = set(line.split())
@@ -774,6 +779,21 @@ class StonkSmithDBMenu(cmd.Cmd):
         # is what makes it safe to schedule every morning; `dividends` does the
         # fetching, beside the scrapes.
         rates: Dividends = read_cache(path=dividends_path)
+        # What `stonksmith monarch -M cashflow` last stored, read-only, with the
+        # savings groups applied so the rate is the one `cashflow` shows.
+        stored: CashFlow | None = None
+
+        try:
+            stored = load_cashflow(directory=workspace_path(workspace=self.workspace))
+
+        # The brief renders without the section rather than not at all: the
+        # rest of the page does not depend on Monarch, and a morning with no
+        # page is worse than one missing a card. Said, not swallowed.
+        except sqlite3.Error as error:
+            print(
+                "[!] No saving section: the Monarch cash flow would not read "
+                f"({error})."
+            )
 
         brief: Brief = build_brief(
             portfolio=portfolio,
@@ -782,6 +802,11 @@ class StonkSmithDBMenu(cmd.Cmd):
             limit=get_brief_movers(),
             floor=get_brief_min_position(),
             rates=rates,
+            cashflow=(
+                count_as_saving(cashflow=stored, names=get_monarch_savings_groups())
+                if stored
+                else None
+            ),
         )
 
         reports_path.mkdir(mode=OWNER_ONLY_DIR, parents=True, exist_ok=True)

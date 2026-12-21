@@ -279,6 +279,35 @@ The **Industry** column has no equivalent here. No source StonkSmith reads state
 so the nearest thing is the `[ALLOCATION] asset_classes` table — declare symbols there and
 they join the account name under each holding.
 
+## What you saved, from Monarch
+
+When `stonksmith monarch -M cashflow` has stored a cash flow, a **Saving** card sits under
+the portfolio tiles. It is the same reading `stonksmithdb cashflow` prints, cut to three
+figures:
+
+- **Saved in *last month*** — income less spending in the newest full month, and what share
+  of that month's income it was.
+- **Savings Rate** — the same over the trailing full months, up to twelve, and the average
+  month's saving.
+- **Net Worth (Monarch)** — Monarch's newest net-worth reading, a small trend of its
+  month-end readings, and the change since the first of them.
+
+The month in progress is never reported as last month. By the 20th it holds two-thirds of a
+month's spending beside a whole paycheck, and would read as the best month of the year.
+
+**Monarch's net worth is not the headline total, and the card says whose it is.** The
+headline adds up the accounts StonkSmith reads; Monarch's figure covers every account
+Monarch links, debts included. They are not meant to agree, so the card never sits the two
+side by side as though they should.
+
+`[MONARCH] savings_groups` applies here exactly as in `cashflow`, so the two show the same
+rate, and a name in it that matches no category group is reported on the card. See
+[*Saving that Monarch files as spending*](cashflow.md#saving-that-monarch-files-as-spending).
+
+The brief still reaches no network for this: it reads what the Monarch module stored, from
+`monarch.db`, read-only. Nothing stored means no card, not an empty one. A read older than
+35 days says so and names the command that refreshes it.
+
 ## Accounts you can see but cannot scrape
 
 Some accounts have no API, no scrapeable page and no export — a plan portal that shows a
