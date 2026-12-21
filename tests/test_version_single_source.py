@@ -62,6 +62,7 @@ CODENAMES: dict[str, str] = {
     "2.0": "Frank Castle",
     "2.1": "Felix Leiter",
     "2.2": "Fred Weasley",
+    "2.3": "Fiona Glenanne",
 }
 
 #: The minor series that shipped without moving the codename. 0.5 reused 0.4's

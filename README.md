@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 2.2.0
-Codename: Fred Weasley
+Version : 2.3.0
+Codename: Fiona Glenanne
 
 Brokers:
   Available Brokers
