@@ -43,6 +43,7 @@ from stonksmith.etc.brief import (
     Movement,
     Performance,
     Position,
+    Saving,
 )
 from stonksmith.etc.config import get_drift_band
 from stonksmith.etc.portfolio import OBSERVED, TransactionRow
@@ -501,13 +502,17 @@ def _fee_note(money_of: Performance) -> str:
     )
 
 
-def _tile(caption: str, figure: str, sub: str = "", tone: str = "") -> str:
+def _tile(
+    caption: str, figure: str, sub: str = "", tone: str = "", chart: str = ""
+) -> str:
     """
     One statistic, captioned.
     :param caption: What it is
     :param figure: The number
     :param sub: A qualifier under it, where one is owed
     :param tone: An optional "up"/"down" class for the figure
+    :param chart: Markup drawn under the figure, unescaped: only ever what
+        mini() built from numbers, never text
     :return: The tile
     :rtype: str
     """
@@ -516,7 +521,7 @@ def _tile(caption: str, figure: str, sub: str = "", tone: str = "") -> str:
 
     return (
         f'<div class="tile"><div class="cap">{escape(s=caption)}</div>'
-        f'<div class="fig {tone}">{escape(s=figure)}</div>{note}</div>'
+        f'<div class="fig {tone}">{escape(s=figure)}</div>{chart}{note}</div>'
     )
 
 
@@ -692,6 +697,127 @@ def _tiles(brief: Brief) -> str:
             )
         }"
         f"</div></section>"
+    )
+
+
+def _month_name(month: str) -> str:
+    """
+    A stored month, YYYY-MM-01, as "November 2026"; anything else as given.
+    :param month: The stored month
+    :return: The label
+    :rtype: str
+    """
+
+    try:
+        return dt.date.fromisoformat(month).strftime("%B %Y")
+
+    except ValueError:
+        return month
+
+
+def _saving(entry: Saving | None) -> str:
+    """
+    What was saved, at what rate, and where Monarch's net worth went.
+
+    Monarch's net worth is labelled as Monarch's, with its debts, every time it
+    appears. It covers every account Monarch links, which is not the set the
+    headline adds up, and a page that showed the two unlabelled would invite the
+    reader to reconcile numbers that were never meant to match.
+    :param entry: The section's figures, or None when no cash flow was read
+    :return: The section, or "" when there is nothing to show
+    :rtype: str
+    """
+
+    if entry is None:
+        return ""
+
+    tiles: list[str] = []
+    last = entry.last
+
+    if last is not None:
+        tiles.append(
+            _tile(
+                caption=f"Saved in {_month_name(month=last.month)}",
+                figure=signed(value=last.saved),
+                sub=(
+                    f"{percent(value=last.rate).lstrip('+')} of "
+                    f"{money(value=last.income)} income"
+                    if last.rate is not None
+                    else "no income recorded that month"
+                ),
+                tone=direction(value=last.saved),
+            )
+        )
+
+    span = entry.trailing
+
+    if span is not None:
+        tiles.append(
+            _tile(
+                caption="Savings Rate",
+                figure=percent(value=span.rate).lstrip("+") or "—",
+                sub=(
+                    f"over {span.months} full month{'s' if span.months != 1 else ''}"
+                    f", {signed(value=span.monthly_saved)} a month"
+                ),
+                tone="" if span.rate is None else direction(value=span.rate),
+            )
+        )
+
+    if entry.latest is not None:
+        day, value = entry.latest
+        moved: str = "debts included"
+
+        if len(entry.worth) >= 2:
+            first_month, first_value = entry.worth[0]
+            moved = (
+                f"{signed(value=entry.worth[-1][1] - first_value)} since "
+                f"{_month_name(month=first_month)}, debts included"
+            )
+
+        tiles.append(
+            _tile(
+                caption="Net Worth (Monarch)",
+                figure=money(value=value),
+                sub=f"on {day}; {moved}",
+                chart=mini(values=[worth for _, worth in entry.worth]),
+            )
+        )
+
+    if not tiles:
+        return ""
+
+    notes: list[str] = []
+
+    if last is None:
+        notes.append("No full month has been read yet, so there is no rate to give.")
+
+    if entry.saving_groups:
+        notes.append(
+            "Counted as saving, not spending: " + ", ".join(entry.saving_groups) + "."
+        )
+
+    notes.extend(
+        f"[MONARCH] savings_groups names {name!r}, which no month read from "
+        "Monarch has."
+        for name in entry.unmatched
+    )
+
+    read: str = entry.read_on or "at an unknown time"
+    notes.append(
+        f"Read from Monarch {read}. "
+        + (
+            "That is over a month ago: run `stonksmith monarch -M cashflow` to "
+            "bring it up to date."
+            if entry.stale
+            else "The month in progress is left out."
+        )
+    )
+
+    return (
+        f'<section><h2>Saving</h2><div class="tiles">{"".join(tiles)}</div>'
+        + "".join(f'<p class="note">{escape(s=note)}</p>' for note in notes)
+        + "</section>"
     )
 
 
@@ -1368,6 +1494,7 @@ def render(brief: Brief, now: dt.datetime) -> str:
         _banner(brief=brief),
         _headline(brief=brief),
         _tiles(brief=brief),
+        _saving(entry=brief.saving),
         _movers(
             title="Accounts",
             moves=brief.account_movers,
