@@ -9,6 +9,8 @@ the two disagree.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-21
+
 ### Added
 
 - **The morning brief shows what you saved.** Once `stonksmith monarch -M
@@ -1154,7 +1156,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.1.0
 [2.0.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.0.0
