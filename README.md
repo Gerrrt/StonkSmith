@@ -596,8 +596,10 @@ self-contained HTML file to `~/.stonksmith/reports/`, and opens it. A LaunchAgen
 at 06:30 on weekdays is what makes it a reminder rather than a file.
 
 It carries a net-worth headline with the overnight change, a six-tile portfolio
-summary, every holding with its cost, gain and trend, movements recorded since
-you last looked, asset-class drift, and anything that has gone stale.
+summary, last month's saving and savings rate with Monarch's net-worth trend (once
+the [cash flow](docs/cashflow.md) has been read), every holding with its cost,
+gain and trend, movements recorded since you last looked, asset-class drift, and
+anything that has gone stale.
 
 Three things about it are worth knowing before you read one.
 

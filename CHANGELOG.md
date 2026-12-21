@@ -13,6 +13,16 @@ the two disagree.
 
 ### Added
 
+- **The morning brief shows what you saved.** Once `stonksmith monarch -M
+  cashflow` has stored a cash flow, `stonksmithdb brief` carries a **Saving**
+  card under the portfolio tiles: the newest full month's saving and share of
+  income, the savings rate over the trailing full months, and Monarch's net
+  worth with its month-end trend, labelled as Monarch's and debts included. The
+  month in progress is left out, `[MONARCH] savings_groups` applies as it does
+  in `stonksmithdb cashflow`, a read over 35 days old says so, and with nothing
+  stored the card is absent. Still no network: it reads `monarch.db`
+  read-only. See [*What you saved, from Monarch*](docs/brief.md#what-you-saved-from-monarch).
+
 - **`[MONARCH] savings_groups` counts budgeted deposits as saving, not
   spending.** Monarch counts its own transfers as neither, but a deposit to a
   brokerage or savings account budgeted under an expense category group was
