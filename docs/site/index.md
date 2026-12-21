@@ -14,6 +14,14 @@ keyring, never in a file.
 
 *The morning brief, from `stonksmith-demo`. Every figure is invented.*
 
+The same household's [cash flow](../cashflow.md), month by month from Monarch,
+and its [retirement projection](../retirement.md): the pension, the portfolio
+and the odds the two last, with a medical retirement set beside the regular one.
+
+![stonksmithdb cashflow, run against the demo's invented household](../images/cashflow-demo.png)
+
+![stonksmithdb retirement, run against the demo's invented household](../images/retirement-demo.png)
+
 ## Where to start
 
 | Page | What it covers |

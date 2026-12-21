@@ -98,7 +98,11 @@ PAGES: tuple[Page, ...] = (
 #: Files the pages show rather than link to, copied to the same place under
 #: the site root. An image left on GitHub would be a link to an HTML page, not
 #: a picture.
-ASSETS: tuple[str, ...] = ("docs/images/brief-demo.png",)
+ASSETS: tuple[str, ...] = (
+    "docs/images/brief-demo.png",
+    "docs/images/cashflow-demo.png",
+    "docs/images/retirement-demo.png",
+)
 
 #: Where the configuration page's sections come from, and the first lines of
 #: the page above them.

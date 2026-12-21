@@ -243,10 +243,12 @@ __marimo__/
 *.html
 *.png
 !tests/*.html
-# Rendered by stonksmith-demo from invented data only, so it holds no page
+# Rendered by stonksmith-demo from invented data only, so they hold no page
 # capture and nobody's figures. Named exactly so a real capture dropped beside
-# it is still ignored.
+# them is still ignored.
 !docs/images/brief-demo.png
+!docs/images/cashflow-demo.png
+!docs/images/retirement-demo.png
 
 # Playwright traces: a DOM recording of a signed-in session, screenshots and all.
 *_trace.zip
