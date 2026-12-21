@@ -37,6 +37,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from stonksmith.etc.cashflow import CashFlow, Month, Summary, month_end_worth, trailing
 from stonksmith.etc.config import (
     get_account_colors,
     get_allocation_targets,
@@ -83,6 +84,16 @@ _TICKER: re.Pattern[str] = re.compile(pattern=r"^[A-Za-z]{1,5}$")
 #: comment uses for the sheet's allocation block, because a reader comparing the
 #: two should not have to work out whether they mean the same slice.
 UNCLASSIFIED: str = "(unclassified)"
+
+#: How old the stored cash flow may be before the brief says so. A month and a
+#: few days: the read is a month-at-a-time view, so a cash flow read last week
+#: is current, and one read before last month ended is missing that month.
+CASH_FLOW_STALE_DAYS: int = 35
+
+#: How many month-end net-worth readings the saving section's trend covers:
+#: the twelve full months the savings rate averages, plus the one before them
+#: the change is measured from.
+NET_WORTH_MONTHS: int = 13
 
 
 class BriefState(StrEnum):
@@ -452,6 +463,43 @@ class Performance:
 
 
 @dataclass(frozen=True, slots=True)
+class Saving:
+    """
+    What the household saved and where net worth went, from Monarch's cash flow.
+
+    A different source from everything else on the page, and labelled as one.
+    The headline total is the accounts StonkSmith reads; Monarch's net worth is
+    every account Monarch links, debts included. The two are not meant to agree,
+    so this never puts one beside the other as though they should.
+    """
+
+    #: The date the cash flow was read from Monarch, YYYY-MM-DD, or "" when
+    #: the stored rows carry none.
+    read_on: str = ""
+
+    #: Whether that read is older than CASH_FLOW_STALE_DAYS.
+    stale: bool = False
+
+    #: The newest full month. None when no month read is over yet: the month
+    #: in progress is never reported as though it were one.
+    last: Month | None = None
+
+    #: The trailing full months, added up. None on the same condition.
+    trailing: Summary | None = None
+
+    #: Month-end net worth, (YYYY-MM-01, value), oldest first.
+    worth: tuple[tuple[str, float], ...] = ()
+
+    #: The newest net-worth reading: (date, value). None when there is none.
+    latest: tuple[str, float] | None = None
+
+    #: The category groups counted as saving, and the names
+    #: ``[MONARCH] savings_groups`` gave that match nothing.
+    saving_groups: tuple[str, ...] = ()
+    unmatched: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Brief:
     """
     Everything one morning's brief has to say, assembled before anything renders.
@@ -523,6 +571,10 @@ class Brief:
 
     #: What the book is worth, cost and earns.
     performance: Performance = field(default_factory=Performance)
+
+    #: Saving and net worth from Monarch's cash flow. None when no cash flow
+    #: has been read, and the section is then left off the page.
+    saving: Saving | None = None
 
 
 def totals_by_date(
@@ -1482,6 +1534,51 @@ def performance(
     )
 
 
+def saving(cashflow: CashFlow | None, today: dt.date) -> Saving | None:
+    """
+    The saving section, from the stored cash flow.
+
+    Pass the cash flow after ``count_as_saving``, so the rate is the one
+    ``stonksmithdb cashflow`` shows. Only full months are reported: the month in
+    progress has a month of spending to come and would read as a record.
+    :param cashflow: etc.cashflow.load(), with the savings groups applied
+    :param today: The day freshness is measured from
+    :return: The section, or None when nothing has been read
+    :rtype: Saving | None
+    """
+
+    if cashflow is None or (not cashflow.months and not cashflow.readings):
+        return None
+
+    read_on: str = cashflow.fetched_at[:10]
+    stale: bool = False
+
+    try:
+        stale = (today - dt.date.fromisoformat(read_on)).days > CASH_FLOW_STALE_DAYS
+
+    # An unreadable stamp is not a fresh one: nothing can show it is current.
+    except ValueError:
+        read_on, stale = "", True
+
+    full: list[Month] = [month for month in cashflow.months if month.complete]
+    worth: list[tuple[str, float]] = sorted(month_end_worth(cashflow=cashflow).items())
+
+    return Saving(
+        read_on=read_on,
+        stale=stale,
+        last=full[-1] if full else None,
+        trailing=trailing(cashflow=cashflow),
+        worth=tuple(worth[-NET_WORTH_MONTHS:]),
+        latest=(
+            (cashflow.readings[-1].day, cashflow.readings[-1].net_worth)
+            if cashflow.readings
+            else None
+        ),
+        saving_groups=cashflow.saving_groups,
+        unmatched=cashflow.unmatched,
+    )
+
+
 def build_brief(
     portfolio: Portfolio,
     baseline: Baseline | None,
@@ -1491,6 +1588,7 @@ def build_brief(
     keep: int = 90,
     floor: float = 0.0,
     rates: Dividends | None = None,
+    cashflow: CashFlow | None = None,
 ) -> Brief:
     """
     Everything one morning has to say, decided once.
@@ -1640,6 +1738,7 @@ def build_brief(
             currency=currency,
             total=total,
         ),
+        saving=saving(cashflow=cashflow, today=today),
     )
 
 
