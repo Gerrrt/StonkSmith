@@ -21,6 +21,12 @@ unit date. That is the same answer every other view gives to "what date is this
 value for", and it is what makes a manual account age visibly alongside scraped
 ones: a stale price shows up in `stale` exactly as a stale scrape does.
 
+**Lines sharing a name are one account**, written as one snapshot with a holding
+per symbol, so a fund and a gifted share in it make one total. The total needs
+every one of its prices: short of one, the account is skipped like any other
+with no price, because a total missing a holding reads as a loss. Its ``as_of``
+is the oldest of those prices, the only date the whole of it is true for.
+
 **An account on a recurring schedule can close its own gap.** A unit count is
 short by every deposit since it was typed, which for an account funded monthly
 -- a Trump Account set up in the app is the case this was written for -- is a
@@ -28,13 +34,18 @@ mark that drifts low every month. Where [MANUAL] contributions states the
 schedule, each deposit since the count is priced at the close on the day it
 posted and written as its own holding, the way TSP writes its accrual: two rows
 that sum to the value, so how much of it is an estimate stays visible
-everywhere the value is.
+everywhere the value is. The deposit buys the first symbol the account lists.
 """
 
 import datetime as dt
 from typing import Any, ClassVar
 
-from stonksmith.etc.config import ManualContribution, ManualHolding
+from stonksmith.etc.config import (
+    ManualContribution,
+    ManualHolding,
+    manual_account_key,
+    manual_holdings_by_account,
+)
 from stonksmith.etc.connection import Connection
 from stonksmith.etc.context import Context, SnapshotDbProtocol
 from stonksmith.etc.portfolio_sheet import sync
@@ -73,7 +84,7 @@ class StonkSmithModule:
 
     def on_login(self, context: Context, connection: Connection) -> bool | None:
         """
-        Write one snapshot per configured account.
+        Write one snapshot per configured account, with a holding per symbol.
 
         Returns False when nothing was written, which is what makes a scheduled
         run exit non-zero. A manual broker that silently records nothing is
@@ -131,48 +142,46 @@ class StonkSmithModule:
             context.log.fail(msg="The manual broker loaded no prices.")
             return False
 
-        for held in accounts:
-            found: tuple[dt.date, float] | None = priced(held=held, day=today)
+        stored: dict[str, tuple[int, str]] = self.stored_accounts(db=db)
+        named: set[str] = set()
 
-            if found is None:
-                # Skipped rather than written at zero. Already reported by
-                # verify_access, so this stays quiet rather than saying it twice.
+        for name, held in manual_holdings_by_account(accounts).items():
+            key: str = manual_account_key(holdings=held, stored=stored)
+            # Before the price check: an account skipped for want of a price
+            # still has its line, and must not be reported as left over.
+            named.add(key)
+            marks: list[tuple[dt.date, Holding]] | None = self.mark(
+                held=held, priced=priced, today=today
+            )
+
+            if marks is None:
+                # Skipped rather than written at zero or short of a holding.
+                # Already reported by verify_access, so this stays quiet rather
+                # than saying it twice.
                 continue
 
-            when, price = found
-            value: float = value_of(units=held.units, price=price)
-            holdings: list[Holding] = [
-                Holding(
-                    symbol=held.symbol,
-                    units=held.units,
-                    price=price,
-                    value=value,
-                    cost_basis=held.cost_basis,
-                    currency="USD",
-                    # The two dates that differ, carried separately for the
-                    # reason TSP carries them: the price is today's and the
-                    # count is as old as the last time anybody typed it.
-                    units_as_of=held.units_as_of,
-                )
-            ]
+            holdings: list[Holding] = [holding for _, holding in marks]
+            when: dt.date = min(day for day, _ in marks)
 
             estimated: Holding | None = self.estimate(
                 context=context,
-                held=held,
-                contribution=contributions.get(held.name),
+                held=held[0],
+                contribution=contributions.get(name),
                 priced=priced,
-                price=price,
+                price=holdings[0].price or 0.0,
                 today=today,
             )
 
             if estimated is not None:
-                holdings.append(estimated)
-                value += estimated.value or 0.0
+                # Beside the symbol it buys, not after the account's others.
+                holdings.insert(1, estimated)
+
+            value: float = sum(holding.value or 0.0 for holding in holdings)
 
             db.save_snapshot(
                 account=AccountIdentity(
-                    account_key=f"{held.symbol} - {held.name}",
-                    display_name=held.name,
+                    account_key=key,
+                    display_name=name,
                     source="manual",
                     kind="INVESTMENT",
                     currency="USD",
@@ -180,7 +189,8 @@ class StonkSmithModule:
                 scraped_at=scraped_at,
                 # The price's date, not the run's. What this value is *for* is
                 # the day the market last struck a price, which is what every
-                # other view means by As Of.
+                # other view means by As Of. The oldest, where they differ: a
+                # newer one would hide that part of the total had gone stale.
                 as_of=when.isoformat(),
                 value=value,
                 currency="USD",
@@ -192,15 +202,19 @@ class StonkSmithModule:
                 transactions=[],
             )
 
-            context.log.success(
-                msg=(
-                    f"{held.name}: {held.units:,.6f} {held.symbol}"
-                    + (f" + {estimated.units:,.6f} estimated" if estimated else "")
-                    + f" x ${price:,.4f} = ${value:,.2f} as of {when} "
-                    f"(units as of {held.units_as_of})"
-                )
+            parts: str = " + ".join(
+                f"{holding.units:,.6f} {holding.symbol}"
+                + (" estimated" if holding is estimated else "")
+                + f" x ${holding.price:,.4f}"
+                for holding in holdings
             )
+            context.log.success(msg=f"{name}: {parts} = ${value:,.2f} as of {when}")
             written += 1
+
+        # A line that would not parse may be the one naming the account, and
+        # the advice below has no undo.
+        if not getattr(connection, "refused", None):
+            self.report_leftovers(context=context, stored=stored, named=named)
 
         if not written:
             context.log.fail(msg="No manual account could be valued; nothing written.")
@@ -208,6 +222,102 @@ class StonkSmithModule:
 
         sync(context=context)
         return True
+
+    @staticmethod
+    def mark(
+        held: list[ManualHolding], priced: Any, today: dt.date
+    ) -> list[tuple[dt.date, Holding]] | None:
+        """
+        Every holding in one account at its newest close.
+        :param held: The account's holdings, in configured order
+        :param priced: The broker's price lookup, (held, day) to (date, close)
+        :param today: The run date
+        :return: (price date, holding) in the same order, or None when any one of
+            them has no price
+        :rtype: list[tuple[dt.date, Holding]] | None
+        """
+
+        marks: list[tuple[dt.date, Holding]] = []
+
+        for one in held:
+            found: tuple[dt.date, float] | None = priced(held=one, day=today)
+
+            if found is None:
+                return None
+
+            when, price = found
+            marks.append(
+                (
+                    when,
+                    Holding(
+                        symbol=one.symbol,
+                        units=one.units,
+                        price=price,
+                        value=value_of(units=one.units, price=price),
+                        cost_basis=one.cost_basis,
+                        currency="USD",
+                        # The two dates that differ, carried separately for the
+                        # reason TSP carries them: the price is today's and the
+                        # count is as old as the last time anybody typed it.
+                        units_as_of=one.units_as_of,
+                    ),
+                )
+            )
+
+        return marks
+
+    @staticmethod
+    def stored_accounts(db: Any) -> dict[str, tuple[int, str]]:
+        """
+        The accounts earlier runs wrote, by key.
+
+        Asked for rather than assumed: a broker package may ship its own
+        database, and one that cannot answer costs this run the leftover check
+        and nothing else.
+        :param db: The open database
+        :return: Account key to (id, display name)
+        :rtype: dict[str, tuple[int, str]]
+        """
+
+        reader = getattr(db, "get_account_keys", None)
+
+        if not callable(reader):
+            return {}
+
+        rows: Any = reader()
+
+        return {key: (account_id, name) for account_id, key, name in rows}
+
+    @staticmethod
+    def report_leftovers(
+        context: Context, stored: dict[str, tuple[int, str]], named: set[str]
+    ) -> None:
+        """
+        Name each stored account that no [MANUAL] line writes any more.
+
+        Every reader takes an account's newest snapshot however old it is, so
+        an account folded into another, or renamed, is counted twice from the
+        day its line went. Said rather than removed, because deleting has no
+        undo and only the operator knows the line is gone on purpose.
+        :param context: Logging
+        :param stored: What the database held before this run
+        :param named: The keys the config still names
+        :return: None
+        """
+
+        for key, (account_id, name) in stored.items():
+            if key in named:
+                continue
+
+            context.log.highlight(
+                msg=(
+                    f"{name!r} ({key}) has no [MANUAL] accounts line any more, but "
+                    "its last value is still counted in every total. If it was "
+                    "renamed, closed or moved into another account, remove it: "
+                    "run `stonksmithdb`, then `broker manual`, then "
+                    f"`delete account {account_id}`."
+                )
+            )
 
     @staticmethod
     def estimate(
@@ -231,7 +341,7 @@ class StonkSmithModule:
         estimate. The anchored mark is correct arithmetic on its own; an
         estimate that cannot be made must cost the estimate, and say so.
         :param context: Logging
-        :param held: The configured account
+        :param held: The holding the deposit buys, the account's first
         :param contribution: Its recurring deposit, or None when it has none
         :param priced: The broker's price lookup, (held, day) to (date, close)
         :param price: The close the account is being marked at today

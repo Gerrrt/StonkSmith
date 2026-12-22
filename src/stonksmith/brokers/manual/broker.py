@@ -44,6 +44,7 @@ from stonksmith.etc.config import (
     ManualHolding,
     get_manual_accounts,
     get_manual_contributions,
+    manual_holdings_by_account,
 )
 from stonksmith.etc.logger import StonkSmithAdapter
 from stonksmith.helpers.quotes import QuotesUnavailable, close_on, daily_closes
@@ -80,11 +81,12 @@ PRICE_STALE_DAYS = 5
 
 SETUP_HINT = (
     "Add a [MANUAL] section to ~/.stonksmith/stonksmith.conf with one "
-    '"Name | SYMBOL | units | units_as_of" line per account -- for example '
-    '"Sam Custodial | SPYM | 2.000000 | 2026-08-10". A fifth field may carry '
-    "what was paid, so the account reports a gain rather than a dash. To turn "
-    "a balance into a unit count, divide it by that day's close: a balance is "
-    "units x price, so the division inverts it exactly."
+    '"Name | SYMBOL | units | units_as_of" line per holding -- for example '
+    '"Sam Custodial | SPYM | 2.000000 | 2026-08-10". Lines sharing a name are '
+    "one account. A fifth field may carry what was paid, so the account reports "
+    "a gain rather than a dash. To turn a balance into a unit count, "
+    "divide it by that day's close: a balance is units x price, so "
+    "the division inverts it exactly."
 )
 
 
@@ -99,7 +101,11 @@ class Manual(ApiConnection):
         super().__init__()
         self.broker = "Manual"
         self.name = "Manual"
+        #: One entry per symbol held. Entries sharing a name are one account.
         self.accounts: list[ManualHolding] = []
+        #: The [MANUAL] accounts lines that would not parse. The module reads
+        #: it: with a line missing, an account no line names proves nothing.
+        self.refused: list[str] = []
         #: Recurring deposits by account name, for the accounts that have one.
         self.contributions: dict[str, ManualContribution] = {}
         #: Symbol to its published closes. One entry per distinct symbol rather
@@ -131,15 +137,21 @@ class Manual(ApiConnection):
         :rtype: bool
         """
 
-        self.accounts, refused = get_manual_accounts()
+        self.accounts, self.refused = get_manual_accounts()
 
-        for line in refused:
+        for line in self.refused:
             # Named rather than counted. This is hand-typed configuration for
             # an account no source will ever correct, so a line that did not
             # parse has to be distinguishable from no configuration at all --
             # otherwise a mistyped account is indistinguishable from one nobody
             # added.
-            self.logger.fail(msg=f"Unreadable [MANUAL] line, skipped: {line!r}")
+            self.logger.fail(
+                msg=(
+                    f"Unreadable [MANUAL] line, skipped: {line!r}. Expected "
+                    '"Name | SYMBOL | units | units_as_of | cost", the cost '
+                    "optional, and each symbol once per account."
+                )
+            )
 
         if not self.accounts:
             self.logger.fail(msg=f"No manual accounts configured. {SETUP_HINT}")
@@ -163,7 +175,7 @@ class Manual(ApiConnection):
                     f"configured ({', '.join(symbols)}). It cannot say which "
                     "fund the closes belong to, and applying them to all of "
                     "them would price each at another's price. Drop the flag "
-                    "to fetch each symbol, or configure one account at a time."
+                    "to fetch each symbol, or configure one symbol at a time."
                 )
             )
             return False
@@ -280,7 +292,9 @@ class Manual(ApiConnection):
 
         The one failure that would otherwise reach the module and be written as
         an account worth nothing -- a number, rather than an error, and one that
-        would drag a real balance to zero in the net worth series.
+        would drag a real balance to zero in the net worth series. An account
+        holding several symbols needs a price for every one of them: a total
+        short by one holding is the same false drop, only smaller.
         :return: True when at least one account can be valued
         :rtype: bool
         """
@@ -288,43 +302,65 @@ class Manual(ApiConnection):
         today: dt.date = dt.datetime.now(tz=dt.UTC).date()
         valuable: int = 0
 
-        for held in self.accounts:
-            found: tuple[dt.date, float] | None = close_on(
-                prices=self.prices.get(held.symbol, {}), day=today
-            )
+        for name, holdings in manual_holdings_by_account(self.accounts).items():
+            found = {
+                held.symbol: close_on(
+                    prices=self.prices.get(held.symbol, {}), day=today
+                )
+                for held in holdings
+            }
+            missing: list[str] = [repr(s) for s, close in found.items() if not close]
 
-            if found is None:
+            if missing:
                 self.logger.fail(
                     msg=(
-                        f"No published close for {held.symbol!r}, so "
-                        f"{held.name!r} cannot be valued and is skipped."
+                        f"No published close for {', '.join(missing)}, so "
+                        f"{name!r} cannot be valued and is skipped."
                     )
                 )
                 continue
 
-            when, price = found
-            self.price_dates[held.symbol] = when
-            age: int = (today - when).days
+            for held in holdings:
+                close = found[held.symbol]
 
-            if age > PRICE_STALE_DAYS:
-                # Not fatal: an old close still values the account correctly as
-                # of its own date, and saying so beats refusing to run.
-                self.logger.highlight(
-                    msg=(
-                        f"Newest {held.symbol} close is {when} ({age} days old). "
-                        f"{held.name} will be marked as of that date."
-                    )
-                )
+                if close is not None:
+                    self.report_price(held=held, close=close, today=today)
 
-            self.logger.success(
-                msg=(
-                    f"{held.name}: {held.units:,.6f} {held.symbol} at "
-                    f"${price:,.4f} as of {when}, units as of {held.units_as_of}"
-                )
-            )
             valuable += 1
 
         return valuable > 0
+
+    def report_price(
+        self, held: ManualHolding, close: tuple[dt.date, float], today: dt.date
+    ) -> None:
+        """
+        Say what one holding will be marked at, and how old that price is.
+        :param held: The holding
+        :param close: Its (price date, close)
+        :param today: The run date
+        :return: None
+        """
+
+        when, price = close
+        self.price_dates[held.symbol] = when
+        age: int = (today - when).days
+
+        if age > PRICE_STALE_DAYS:
+            # Not fatal: an old close still values the account correctly as
+            # of its own date, and saying so beats refusing to run.
+            self.logger.highlight(
+                msg=(
+                    f"Newest {held.symbol} close is {when} ({age} days old). "
+                    f"{held.name} will be marked as of that date."
+                )
+            )
+
+        self.logger.success(
+            msg=(
+                f"{held.name}: {held.units:,.6f} {held.symbol} at "
+                f"${price:,.4f} as of {when}, units as of {held.units_as_of}"
+            )
+        )
 
     def priced(self, held: ManualHolding, day: dt.date) -> tuple[dt.date, float] | None:
         """

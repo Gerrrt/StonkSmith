@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 from stonksmith.etc.portfolio import account_label, as_date, normalize_label
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Container, Iterable
 
     from stonksmith.etc.portfolio import HoldingRow, Portfolio, TransactionRow
 
@@ -954,9 +954,15 @@ def report(harvest: Harvest) -> list[str]:
     return lines
 
 
-def scheduled_purchases() -> tuple[list[Scheduled], list[str]]:
+def scheduled_purchases(
+    stored: Container[str] = (),
+) -> tuple[list[Scheduled], list[str]]:
     """
     The monthly purchases the config schedules: manual deposits and the TSP.
+
+    A manual account's deposit buys the first symbol it lists, the one the
+    manual module estimates it into.
+    :param stored: The manual account keys the workspace already has
     :return: (the schedules, the ``[MANUAL] contributions`` lines that did not parse)
     :rtype: tuple[list[Scheduled], list[str]]
     """
@@ -967,21 +973,23 @@ def scheduled_purchases() -> tuple[list[Scheduled], list[str]]:
         get_tsp_contribution_day,
         get_tsp_contributions,
         get_tsp_fund,
+        manual_account_key,
+        manual_holdings_by_account,
     )
 
     held, _ = get_manual_accounts()
     contributions, refused = get_manual_contributions()
-    symbols: dict[str, str] = {account.name: account.symbol for account in held}
+    accounts = manual_holdings_by_account(held)
     found: list[Scheduled] = [
         Scheduled(
             account=name,
-            symbol=symbols[name],
+            symbol=accounts[name][0].symbol,
             day=plan.day,
             source="[MANUAL] contributions",
-            identity=("manual", f"{symbols[name]} - {name}"),
+            identity=("manual", manual_account_key(accounts[name], stored)),
         )
         for name, plan in contributions.items()
-        if name in symbols
+        if name in accounts
     ]
 
     fund: str = get_tsp_fund()
@@ -1025,7 +1033,9 @@ def run(portfolio: Portfolio, today: dt.date) -> tuple[list[str], bool]:
         labels=get_taxable_accounts(),
         aliases=get_account_aliases(),
     )
-    scheduled, refused = scheduled_purchases()
+    scheduled, refused = scheduled_purchases(
+        stored={row.account_key for row in portfolio.accounts if row.broker == "manual"}
+    )
 
     lines: list[str] = report(
         build_harvest(

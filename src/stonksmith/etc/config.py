@@ -12,7 +12,7 @@ import configparser
 import datetime as dt
 import math
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Container, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -789,7 +789,10 @@ def get_asset_classes() -> dict[str, str]:
 @dataclass(frozen=True, slots=True)
 class ManualHolding:
     """
-    One account valued from a unit count the operator supplies.
+    One symbol in an account valued from a unit count the operator supplies.
+
+    An account is every holding sharing its name; see
+    :func:`manual_holdings_by_account`.
 
     Units and a symbol rather than a balance, on the rule the [TSP] comment
     states: a balance is true for one day and would silently rot, while a unit
@@ -810,6 +813,49 @@ class ManualHolding:
     cost_basis: float | None = None
 
 
+def manual_holdings_by_account(
+    held: Iterable[ManualHolding],
+) -> dict[str, list[ManualHolding]]:
+    """
+    The configured holdings grouped into the accounts they are in.
+
+    The order is the config file's, and the first line of an account means
+    something: it is the symbol the account's recurring deposit buys.
+    :param held: The configured holdings
+    :return: Account name to its holdings, both in configured order
+    :rtype: dict[str, list[ManualHolding]]
+    """
+
+    accounts: dict[str, list[ManualHolding]] = {}
+
+    for one in held:
+        accounts.setdefault(one.name, []).append(one)
+
+    return accounts
+
+
+def manual_account_key(
+    holdings: Sequence[ManualHolding], stored: Container[str] = ()
+) -> str:
+    """
+    The database key one manual account is recorded under.
+
+    The key was "SYMBOL - Name" when an account held one symbol, and it is what
+    the account's history hangs from, so it stays that. Which symbol is the
+    first one already stored under, not simply the first one listed: a line
+    added above an old one would otherwise start a second account and leave the
+    first in every total at its last value.
+    :param holdings: The account's holdings, in configured order
+    :param stored: Keys the database already has
+    :return: The account key
+    :rtype: str
+    """
+
+    keys: list[str] = [f"{held.symbol} - {held.name}" for held in holdings]
+
+    return next((key for key in keys if key in stored), keys[0])
+
+
 def get_manual_accounts() -> tuple[list[ManualHolding], list[str]]:
     """
     Accounts that can be seen but not scraped, and the lines that made no sense.
@@ -824,12 +870,18 @@ def get_manual_accounts() -> tuple[list[ManualHolding], list[str]]:
     has spaces in it and a fund symbol does not have a pipe. A fifth is
     optional and carries what was paid, so an account that knows its cost basis
     reports a gain rather than the dash every unpriced holding shows.
-    :return: (the accounts, the lines that could not be read)
+
+    Lines sharing a name are one account holding several symbols. The same
+    symbol twice under one name is refused rather than added up: it is an
+    updated count pasted beside the old one far more often than a second lot,
+    and adding those would nearly double the account.
+    :return: (the holdings, the lines that could not be read)
     :rtype: tuple[list[ManualHolding], list[str]]
     """
 
     raw: str = get_config().get(section="MANUAL", option="accounts", fallback="")
     accounts: list[ManualHolding] = []
+    seen: set[tuple[str, str]] = set()
     refused: list[str] = []
 
     for line in raw.splitlines():
@@ -860,10 +912,15 @@ def get_manual_accounts() -> tuple[list[ManualHolding], list[str]]:
         # format can express one -- it is a typo that would subtract from the
         # portfolio while looking like a holding. A negative cost is the same
         # kind of mistake and would report a gain larger than the position.
-        if held < 0 or (cost is not None and cost < 0):
+        if (
+            held < 0
+            or (cost is not None and cost < 0)
+            or (name, symbol.upper()) in seen
+        ):
             refused.append(line.strip())
             continue
 
+        seen.add((name, symbol.upper()))
         accounts.append(
             ManualHolding(
                 name=name,

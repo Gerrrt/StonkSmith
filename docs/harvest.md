@@ -57,7 +57,7 @@ could later.
   next one is a purchase nobody places, and it lands in the window as surely as one
   somebody did. Turn reinvestment off there before selling.
 - **A monthly purchase the config schedules.** A `[MANUAL] contributions` line into a
-  manual account holding the symbol, and the TSP fund when `[TSP]` contributions are
+  manual account whose first symbol is the one sold, and the TSP fund when `[TSP]` contributions are
   set.
 
 The account's own purchases are handled the way the rule treats them. When the sale

@@ -347,9 +347,37 @@ symbol is whatever the chart feed knows the fund by — the same feed `helpers.q
 reads for every published price, deliberately, since two brokers pricing the same fund
 from two sources would disagree about it on the same day.
 
+**An account may hold several symbols: give each its own line, under the same name.** A
+share gifted into a child's Trump Account beside the index fund is the case this was
+written for:
+
+```ini
+[MANUAL]
+accounts =
+    Sam Custodial | SPYM | 2.000000 | 2026-08-10 | 150.00
+    Sam Custodial | AAPL | 2 | 2026-12-21
+```
+
+That is one account, one total and two holdings. The rules it follows:
+
+- **The first line is the one a recurring deposit buys**, so put the fund first. The gift
+  is never estimated as bought again.
+- **Every symbol needs a price, or the whole account is skipped** and said so. A total
+  missing one holding would read as a loss.
+- **`as_of` is the oldest of the prices**, so one that stopped updating still shows up in
+  `stale`.
+- **One symbol twice under one name is refused**, not added up. It is usually an updated
+  count pasted beside the old one.
+- **History stays put.** An account keeps the key it was first recorded under, so adding a
+  line, above or below, continues the same account.
+
+An account whose lines are gone, because it was renamed or folded into another, is still in
+the database and still counted at its last value. The run names it and prints the
+`delete account` command that removes it.
+
 Three things it will not do:
 
-- **It never writes a value it did not compute.** A symbol with no published close is
+- **It never writes a value it did not compute.** An account with no published close is
   skipped and reported, not written at zero — a zero is a number rather than an error, and
   the series would carry it forward for thirty days.
 - **`as_of` is the price date**, not the run's clock and not the unit date. That is what
@@ -382,7 +410,8 @@ estimate, beside the counted one. The two rows sum to the value, so how much of 
 guess is visible wherever the value is, the same way TSP writes its DFAS accrual. What was
 paid is known exactly, so the estimated row carries it as a cost basis.
 
-A deposit on the `units_as_of` day itself is already in the count and is not added again.
+The deposit buys the first symbol the account lists, and is counted from that line's
+`units_as_of`. A deposit on the `units_as_of` day itself is already in the count and is not added again.
 A month with no published close to buy at is skipped and named, never counted as a month
 with nothing in it, and a schedule naming an account that is not configured — a renamed
 one, usually — is reported rather than dropped. The quote window is a year so a count
