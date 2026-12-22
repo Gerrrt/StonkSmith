@@ -1090,6 +1090,22 @@ class BrokerDatabase:
 
         return bool(result.rowcount)
 
+    def get_account_keys(self) -> list[tuple[int, str, str]]:
+        """
+        Every account's id beside the key it is stored under.
+
+        get_accounts leaves the key out and get_current_accounts leaves the id
+        out, so neither can say which id belongs to which of two accounts that
+        display the same name.
+        :return: Rows of (id, account_key, display_name)
+        :rtype: list[tuple[int, str, str]]
+        """
+
+        return self._select(
+            "SELECT id, account_key, display_name FROM accounts "
+            "ORDER BY display_name, id"
+        )
+
     def delete_account(self, account_id: int) -> tuple[str, int] | None:
         """
         Remove an account and everything recorded under it.

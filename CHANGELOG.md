@@ -9,6 +9,28 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **A manual account can hold several symbols.** Lines in `[MANUAL] accounts`
+  that share a name are now one account with one total and a holding per symbol,
+  so a share gifted into a child's Trump Account counts beside its index fund. A
+  recurring deposit buys only the first symbol listed; `stonksmithdb harvest`
+  reads it the same way. If any symbol has no price the whole account is skipped,
+  because a total missing a holding reads as a loss. An existing account keeps
+  its history. See [*Accounts you can see but cannot
+  scrape*](docs/brief.md#accounts-you-can-see-but-cannot-scrape).
+- **The manual run names accounts no line writes any more.** One that was renamed
+  or folded into another stayed in every total at its last value and nothing said
+  so. The run now prints the `delete account` command for it, unless a line would
+  not parse and might be the missing one.
+
+### Changed
+
+- **Two `[MANUAL] accounts` lines with one name used to be two accounts**, each
+  estimated the full deposit. They merge on the next run, and the run names the
+  second account so it can be deleted. The same symbol twice under one name is
+  now refused; before, the last line won in silence.
+
 ## [2.3.0] - 2026-12-21
 
 ### Added
