@@ -98,9 +98,10 @@ chart feed the [manual accounts](brief.md#accounts-you-can-see-but-cannot-scrape
 Leave `benchmark` blank for no comparison and no request. If the feed does not answer,
 that line says so and the rest of the report stands.
 
-It can be a trading day out. A reading taken in the morning holds the previous close,
-while the fund is priced at the close of the day the reading is dated. Over a year that
-is noise; over a few weeks it may not be.
+**The answer is often a range.** A balance read before the day's prices are out holds the
+previous close, and nothing stored says which one it held. `review` works the comparison
+out both ways and prints both ends. A 2% day at the start of a short span can make that
+range wide. Readings taken when markets were closed have only one answer.
 
 ## Dividends, fees and saving
 

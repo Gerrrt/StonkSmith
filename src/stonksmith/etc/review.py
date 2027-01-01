@@ -753,23 +753,36 @@ def build_review(
     )
 
 
-def in_the_index(review: Review, benchmark: Benchmark) -> float | None:
+def in_the_index(
+    review: Review, benchmark: Benchmark, lagging: bool = False
+) -> float | None:
     """
     What the same money, on the same days, would have gained in one fund.
 
     Opening balances go in on the day each account was first read, and every
     deposit on its own day, so the comparison differs only in what was held.
+
+    A reading is dated when it was taken, and taken before the day's prices are
+    out it holds the close before. Nothing stored says which, so ``lagging``
+    prices every reading one close earlier. Deposits are dated by the broker
+    and do not move.
     :param review: The year
     :param benchmark: The fund
+    :param lagging: Whether each reading holds the close before its date
     :return: The gain, or None when the fund's prices do not reach back far enough
     :rtype: float | None
     """
 
     gained: float = 0.0
+    back: dt.timedelta = dt.timedelta(days=1 if lagging else 0)
 
     for one in review.split:
-        for flow in (Flow(day=one.opened, amount=one.opening), *one.flows):
-            part = benchmark.growth_of(flow.amount, start=flow.day, end=one.closed)
+        opening = Flow(day=one.opened - back, amount=one.opening)
+
+        for flow in (opening, *one.flows):
+            # Money added on the last day has had no time to grow, either way.
+            end: dt.date = max(one.closed - back, flow.day)
+            part = benchmark.growth_of(flow.amount, start=flow.day, end=end)
 
             if part is None:
                 return None
@@ -892,9 +905,13 @@ def _benchmark_lines(
     if benchmark is None:
         return [f"[-] No index comparison: {problem}"] if problem else []
 
-    gained: float | None = in_the_index(review=review, benchmark=benchmark)
+    found: list[float | None] = [
+        in_the_index(review=review, benchmark=benchmark, lagging=lagging)
+        for lagging in (False, True)
+    ]
+    gains: list[float] = sorted(gain for gain in found if gain is not None)
 
-    if gained is None:
+    if len(gains) < len(found):
         return [
             (
                 f"[-] No index comparison: {benchmark.symbol} has no price as old as "
@@ -902,15 +919,29 @@ def _benchmark_lines(
             )
         ]
 
-    gap: float = review.growth - gained
+    low, high = (_money(gain) for gain in gains)
+    worst, best = (_gap(review.growth - gain) for gain in reversed(gains))
+    same: str = (
+        f"[+] The same money on the same days in {benchmark.symbol}, dividends "
+        "reinvested, would have grown "
+    )
+
+    if low == high:
+        return [f"{same}{low}: you were {best}."]
 
     return [
+        f"{same}between {low} and {high}: you were between {worst} and {best}.",
         (
-            f"[+] The same money on the same days in {benchmark.symbol}, dividends "
-            f"reinvested, would have grown {_money(gained)}: you were "
-            f"{_money(abs(gap))} {'ahead' if gap >= 0 else 'behind'}."
-        )
+            "[*] A range, because a balance read before that day's prices are out "
+            "holds the day before's, and nothing stored says which."
+        ),
     ]
+
+
+def _gap(amount: float) -> str:
+    """A lead or a shortfall, in words."""
+
+    return f"{_money(abs(amount))} {'ahead' if amount >= 0 else 'behind'}"
 
 
 def _account_lines(review: Review) -> list[str]:

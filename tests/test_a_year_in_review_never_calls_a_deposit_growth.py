@@ -405,7 +405,11 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
     config_body = "[REVIEW]\nbenchmark = vti\n"
 
     def test_the_same_money_goes_in_on_the_same_days(self) -> None:
-        found = review(YEAR, [moved("2026-06-01", "CONTRIBUTION", 500.0)])
+        # Both readings on a holiday, so each can only hold the close before.
+        found = review(
+            [reading("2026-01-01", 1000.0), reading("2027-01-01", 1600.0)],
+            [moved("2026-06-01", "CONTRIBUTION", 500.0)],
+        )
 
         # 1000 from the start: 1.21 x 1.1 for the dividend. 500 from 1 June,
         # bought on the ex-date and so not paid it: 1.1.
@@ -414,6 +418,40 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
             "would have grown $381: you were $281 behind.",
             "\n".join(report(found, FUND)[0]),
         )
+
+    def test_a_reading_that_may_hold_yesterdays_close_gives_a_range(self) -> None:
+        """Live prices moved one real opening by 2% in a day: no one figure."""
+
+        fund = Benchmark(
+            symbol="VTI",
+            prices={
+                dt.date(2026, 8, 3): 100.0,
+                dt.date(2026, 8, 4): 110.0,
+                dt.date(2026, 12, 31): 99.0,
+            },
+            dividends={},
+        )
+        found = review(
+            [reading("2026-08-04", 1000.0), reading("2027-01-01", 1450.0)],
+            [moved("2026-12-31", "CONTRIBUTION", 500.0)],
+        )
+        text = "\n".join(report(found, fund)[0])
+
+        self.assertIn(
+            "between -$100 and -$10: you were between $40 behind and $50 ahead.", text
+        )
+        self.assertIn("A range, because", text)
+
+    def test_money_added_on_the_last_day_has_grown_nothing(self) -> None:
+        fund = Benchmark(
+            symbol="VTI",
+            prices={dt.date(2026, 1, 1): 10.0, dt.date(2026, 12, 30): 10.0}
+            | {dt.date(2026, 12, 31): 20.0, dt.date(2025, 12, 31): 10.0},
+            dividends={},
+        )
+        found = review(YEAR, [moved("2026-12-31", "CONTRIBUTION", 500.0)])
+
+        self.assertAlmostEqual(in_the_index(found, fund, lagging=True) or 0.0, 0.0)
 
     def test_a_fund_younger_than_the_money_is_not_compared(self) -> None:
         young = Benchmark("NEW", {dt.date(2026, 6, 1): 1.0}, {})
