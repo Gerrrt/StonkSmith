@@ -104,6 +104,7 @@ def moved(
     key: str = "a",
     units: float | None = None,
     price: float | None = None,
+    symbol: str | None = None,
 ) -> TransactionRow:
     return TransactionRow(
         broker="snaptrade",
@@ -114,6 +115,7 @@ def moved(
         value=value,
         units=units,
         price=price,
+        symbol=symbol,
         processed_on=day,
         first_seen=seen,
         external_id=f"{seen}-{day}-{tx_type}-{value}",
@@ -161,6 +163,7 @@ class FromTheLog(unittest.TestCase):
             ("WITHDRAWAL", -200.0),
             ("Contribution withdrawal", 200.0),
             ("TRANSFER", -200.0),
+            ("Redemption", 200.0),
             ("DISTRIBUTION", -200.0),
         ):
             with self.subTest(kind=kind, value=value):
@@ -179,6 +182,8 @@ class FromTheLog(unittest.TestCase):
                 moved("2026-06-03", "INTEREST", -3.0),
                 moved("2026-06-04", "BUY", -500.0),
                 moved("2026-06-04", "SELL", 500.0),
+                # A fund sold back for cash is a sale, not a withdrawal.
+                moved("2026-06-05", "REDEMPTION", 500.0, symbol="VTSAX"),
             ],
         )
 
@@ -330,6 +335,41 @@ class FromTheLog(unittest.TestCase):
                 ).accounts
 
                 self.assertEqual((one.method, one.added), (method, added))
+
+    def test_a_deposit_and_a_withdrawal_it_missed_do_not_cancel(self) -> None:
+        readings = [
+            YEAR[0],
+            reading("2026-02-01", 2000.0),
+            reading("2026-12-01", 1000.0),
+            reading("2026-12-31", 1000.0),
+        ]
+        (one,) = review(
+            readings,
+            [moved("2026-06-01", "DIVIDEND", 1.0)],
+            [
+                held("2026-01-01", 10, 100.0),
+                held("2026-02-01", 20, 100.0),
+                held("2026-12-01", 10, 100.0),
+                held("2026-12-31", 10, 100.0),
+            ],
+        ).accounts
+
+        self.assertEqual(one.method, UNITS)
+        self.assertEqual([f.amount for f in one.flows], [1000.0, -1000.0])
+
+    def test_price_noise_that_comes_back_does_not_discredit_the_log(self) -> None:
+        days = [f"2026-02-{day:02}" for day in range(1, 11)]
+        values = [1000.0 + 20.0 * (n % 2) for n in range(10)]
+        (one,) = review(
+            [YEAR[0], *map(reading, days, values, strict=True), YEAR[1]],
+            [moved("2026-06-01", "CONTRIBUTION", 600.0)],
+            [
+                held("2026-01-01", 10, 100.0),
+                *(held(day, 10, 100.0) for day in days),
+            ],
+        ).accounts
+
+        self.assertEqual((one.method, one.added), (LOG, 600.0))
 
 
 class FromTheUnits(unittest.TestCase):
@@ -598,7 +638,29 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
         young = Benchmark("NEW", {dt.date(2026, 6, 1): 1.0}, {})
         found = review(YEAR, [moved("2026-06-01", "CONTRIBUTION", 1.0)])
 
-        self.assertIn("no price as old as", "\n".join(report(found, young)[0]))
+        self.assertIn("has no price within", "\n".join(report(found, young)[0]))
+
+    def test_a_fund_that_stopped_trading_is_not_valued_at_its_last_price(self) -> None:
+        stopped = Benchmark(
+            "OLD",
+            {d: p for d, p in FUND.prices.items() if d.month != 12 or d.year < 2026},
+            {},
+        )
+        found = review(YEAR, [moved("2026-06-01", "CONTRIBUTION", 1.0)])
+
+        self.assertIn("has no price within", "\n".join(report(found, stopped)[0]))
+
+    def test_an_account_read_once_has_no_time_to_compare(self) -> None:
+        fund = Benchmark(
+            "VTI", {dt.date(2026, 8, 3): 100.0, dt.date(2026, 8, 4): 110.0}, {}
+        )
+        found = review(
+            [reading("2026-08-04", 1000.0)], [moved("2026-08-01", "DIVIDEND", 1.0)]
+        )
+
+        self.assertEqual(found.accounts[0].method, LOG)
+        self.assertEqual(in_the_index(found, fund), (0.0, 0.0))
+        self.assertNotIn("VTI", "\n".join(report(found, fund)[0]))
 
     def run_with(self, get: MagicMock) -> tuple[str, bool]:
         with patch("requests.get", get):
@@ -617,7 +679,7 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
     def test_the_request_names_the_fund_and_the_days_and_nothing_else(self) -> None:
         stamps = [
             int(dt.datetime(y, m, d, 15, tzinfo=dt.UTC).timestamp())
-            for y, m, d in ((2025, 12, 31), (2026, 12, 31))
+            for y, m, d in ((2025, 12, 31), (2026, 6, 1), (2026, 12, 30))
         ]
         payload = {
             "chart": {
@@ -625,7 +687,7 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
                     {
                         "meta": {"gmtoffset": 0},
                         "timestamp": stamps,
-                        "indicators": {"quote": [{"close": [100.0, 110.0]}]},
+                        "indicators": {"quote": [{"close": [100.0, 105.0, 110.0]}]},
                     }
                 ]
             }

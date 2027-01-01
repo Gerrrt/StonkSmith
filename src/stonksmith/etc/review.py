@@ -85,7 +85,11 @@ LOG_SLACK_SHARE: float = 0.02
 
 #: Words in a movement's type that take money out of the account. Read before
 #: the words below, so "Contribution withdrawal" leaves rather than arrives.
-LEAVES: tuple[str, ...] = ("WITHDRAW", "REDEMPTION", "DISBURSEMENT")
+LEAVES: tuple[str, ...] = ("WITHDRAW", "DISBURSEMENT")
+
+#: A fund sold back. Against a named fund the proceeds stay as cash, like any
+#: sale. With no fund named, as a 529 plan's page lists it, the money left.
+REDEEMED: tuple[str, ...] = ("REDEMPTION", "REDEEM")
 
 #: Words that bring money in.
 ARRIVES: tuple[str, ...] = ("CONTRIBUTION", "DEPOSIT", "GIFT")
@@ -101,7 +105,15 @@ INTEREST: tuple[str, ...] = ("INTEREST",)
 CHARGES: tuple[str, ...] = ("FEE", "TAX")
 
 #: Movements inside an account: money becoming units, or the reverse.
-INTERNAL: tuple[str, ...] = ("BUY", "SELL", "SOLD", "PURCHASE", "REI", "SPLIT")
+INTERNAL: tuple[str, ...] = (
+    "BUY",
+    "SELL",
+    "SOLD",
+    "PURCHASE",
+    "REI",
+    "SPLIT",
+    *REDEEMED,
+)
 
 #: The public chart endpoint the manual broker and ``dividends`` already use,
 #: asked for a span of dates. It is sent a ticker and two dates, never a figure.
@@ -116,6 +128,10 @@ USER_AGENT: str = (
 #: Days of prices asked for before the first one needed, so a span that opens
 #: on a holiday still has a close to start from.
 LEAD_DAYS: int = 10
+
+#: How old a close may be and still price a day. Markets have not shut for
+#: longer than a long weekend in decades; past this the feed has a hole.
+QUOTE_DAYS: int = 7
 
 #: The identity of one account: broker, account key.
 type AccountKey = tuple[str, str]
@@ -206,7 +222,7 @@ class Benchmark:
         :param amount: The money put in
         :param start: The day it went in
         :param end: The day it is valued
-        :return: The gain, or None when the fund has no close to start from
+        :return: The gain, or None when the fund has no close near either day
         :rtype: float | None
         """
 
@@ -214,6 +230,9 @@ class Benchmark:
         valued = close_on(prices=self.prices, day=end)
 
         if bought is None or valued is None:
+            return None
+
+        if max((start - bought[0]).days, (end - valued[0]).days) > QUOTE_DAYS:
             return None
 
         units: float = 1.0
@@ -316,12 +335,18 @@ def _has(tx_type: str | None, words: tuple[str, ...]) -> bool:
     return any(re.search(rf"(?<![A-Z]){word}", upper) for word in words)
 
 
+def _leaves(row: TransactionRow) -> bool:
+    """Whether a movement's type says money left the account."""
+
+    return _has(row.tx_type, LEAVES) or (not row.symbol and _has(row.tx_type, REDEEMED))
+
+
 def _crosses(row: TransactionRow) -> bool:
     """Whether a movement's type names money going in or out of the account."""
 
     # A "Contribution Fee" is a charge, which is growth lost and not money added.
-    return not _has(row.tx_type, CHARGES) and _has(
-        row.tx_type, (*LEAVES, *ARRIVES, EITHER_WAY)
+    return not _has(row.tx_type, CHARGES) and (
+        _leaves(row) or _has(row.tx_type, (*ARRIVES, EITHER_WAY))
     )
 
 
@@ -420,7 +445,7 @@ def crossing(row: TransactionRow) -> float | None:
     if _has(row.tx_type, CHARGES):
         return None
 
-    if _has(row.tx_type, LEAVES):
+    if _leaves(row):
         return -abs(amount)
 
     if _has(row.tx_type, ARRIVES):
@@ -602,11 +627,15 @@ def _log_flows(
     # Up to the closing reading: what was logged since says nothing of the span.
     quiet: dt.date = max((d for d, _ in dated if d <= end), default=start) + LOG_LAG
     began: dt.date = min(day for day, _ in dated) - LOG_LAG
-    missed: float = sum(
+    # The furthest the total strays, not where it ends: a deposit and a later
+    # withdrawal both missed end at zero. Nor every size added up, since prices
+    # a day apart stray by a few dollars and come back, over and over.
+    strays = itertools.accumulate(
         f.amount for f in inferred or () if f.day < began or f.day > quiet
     )
+    missed: float = max(map(abs, strays), default=0.0)
 
-    if abs(missed) > max(LOG_SLACK, LOG_SLACK_SHARE * (last.value or 0.0)):
+    if missed > max(LOG_SLACK, LOG_SLACK_SHARE * (last.value or 0.0)):
         return None
 
     return tuple(
@@ -883,11 +912,12 @@ def in_the_index(review: Review, benchmark: Benchmark) -> tuple[float, float] | 
     out it holds the close before. Nothing stored says which, and one account's
     first reading says nothing of its last or of another account's, so each is
     priced every way and the extremes are added up. Deposits are dated by the
-    broker and do not move.
+    broker and do not move. An account read on one day only has no time to
+    compare and is left out.
     :param review: The year
     :param benchmark: The fund
     :return: The least and most it could have gained, or None when the fund's
-        prices do not reach back far enough
+        prices do not cover the days
     :rtype: tuple[float, float] | None
     """
 
@@ -895,6 +925,9 @@ def in_the_index(review: Review, benchmark: Benchmark) -> tuple[float, float] | 
     most: float = 0.0
 
     for one in review.split:
+        if one.opened == one.closed:
+            continue
+
         gains: list[float] = []
 
         for early, late in itertools.product((0, 1), repeat=2):
@@ -1027,6 +1060,9 @@ def _benchmark_lines(
     :rtype: list[str]
     """
 
+    if all(one.opened == one.closed for one in review.split):
+        return []
+
     if benchmark is None:
         return [f"[-] No index comparison: {problem}"] if problem else []
 
@@ -1035,8 +1071,8 @@ def _benchmark_lines(
     if gains is None:
         return [
             (
-                f"[-] No index comparison: {benchmark.symbol} has no price as old as "
-                "your first reading."
+                f"[-] No index comparison: {benchmark.symbol} has no price within "
+                f"{QUOTE_DAYS} days of a day that needs one."
             )
         ]
 

@@ -75,6 +75,8 @@ What to know about each:
 - **A log with a gap at either end is not trusted.** If units move more than a week
   before the log's first entry or after its last, or a transfer arrived with no dollar amount or price, the account is
   split by `units` instead, or not split when it has none.
+- **A redemption is a sale when it names a fund**, and the money is still in the account.
+  One that names none, as a 529 plan's page lists it, counts as money withdrawn.
 - **A movement type nothing recognises** is listed with its total, not guessed at.
 - **History sent twice counts once.** An aggregator can send its history again under new
   ids. A run that repeats movements from two or more days is taken as that. Otherwise two
@@ -100,7 +102,8 @@ trying to match it, so name a fund that looks like your portfolio, such as `VT`.
 **The request sends the ticker and two dates, and nothing about you**, to the same public
 chart feed the [manual accounts](brief.md#accounts-you-can-see-but-cannot-scrape) use.
 Leave `benchmark` blank for no comparison and no request. If the feed does not answer,
-that line says so and the rest of the report stands.
+or has no price within a week of a day that needs one, that line says so and the rest of
+the report stands.
 
 **The answer is often a range.** A balance read before the day's prices are out holds the
 previous close, and nothing stored says which one it held. `review` prices
