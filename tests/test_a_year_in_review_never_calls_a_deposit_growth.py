@@ -240,8 +240,71 @@ class FromTheLog(unittest.TestCase):
         self.assertIn("'OTHER' were not classified", "\n".join(report(inside)[0]))
         self.assertEqual(before.income.unknown, ())
 
+    def test_share_transfers_at_different_prices_are_different(self) -> None:
+        log = [
+            moved("2026-06-01", "TRANSFER", None, seen="a", units=5.0, price=60.0),
+            moved("2026-06-01", "TRANSFER", None, seen="b", units=5.0, price=70.0),
+        ]
+
+        self.assertEqual(review(YEAR, log).accounts[0].added, 650.0)
+
+    def test_a_transfer_nobody_valued_is_not_called_growth(self) -> None:
+        for value in (None, 0.0):
+            with self.subTest(value=value):
+                log = [moved("2026-06-01", "TRANSFER", value, units=5.0)]
+
+                self.assertEqual(review(YEAR, log).accounts[0].method, NEITHER)
+
+    def test_a_fee_on_a_contribution_is_a_charge(self) -> None:
+        found = review(YEAR, [moved("2026-06-01", "Contribution Fee", -10.0)])
+
+        self.assertEqual(found.accounts[0].added, 0.0)
+        self.assertEqual(found.income.charges, -10.0)
+
+    def test_foreign_is_not_a_reinvestment(self) -> None:
+        found = review(YEAR, [moved("2026-06-01", "FOREIGN ADJUSTMENT", 5.0)])
+
+        self.assertEqual(found.income.unknown, (("FOREIGN ADJUSTMENT", 5.0),))
+
+    def test_a_log_that_stopped_gives_way_to_the_units(self) -> None:
+        readings = [*YEAR[:1], reading("2026-06-01", 1000.0), YEAR[1]]
+        log = [moved("2026-02-01", "DIVIDEND", 1.0)]
+
+        for units, method, added in ((16, UNITS, 600.0), (10, LOG, 0.0)):
+            with self.subTest(units=units):
+                (one,) = review(
+                    readings,
+                    log,
+                    [
+                        held("2026-01-01", 10, 100.0),
+                        held("2026-06-01", 10, 100.0),
+                        held("2026-12-31", units, 1600.0 / units),
+                    ],
+                ).accounts
+
+                self.assertEqual((one.method, one.added), (method, added))
+
 
 class FromTheUnits(unittest.TestCase):
+    def test_an_end_with_no_units_leaves_the_account_unsplit(self) -> None:
+        priced = [held("2026-01-01", 10, 100.0), held("2026-06-01", 10, 100.0)]
+        (one,) = review(
+            [*YEAR[:1], reading("2026-06-01", 1000.0), YEAR[1]], holdings=priced
+        ).accounts
+
+        self.assertEqual(one.method, NEITHER)
+
+    def test_a_holding_with_no_count_leaves_the_account_unsplit(self) -> None:
+        (one,) = review(
+            YEAR,
+            holdings=[
+                *(held(day, 10, 50.0) for day in ("2026-01-01", "2026-12-31")),
+                held("2026-12-31", None, None, symbol="PRIVATE"),
+            ],
+        ).accounts
+
+        self.assertEqual(one.method, NEITHER)
+
     def test_price_on_units_held_is_growth_and_the_rest_was_added(self) -> None:
         (one,) = review(
             [reading("2026-01-01", 1000.0), reading("2026-06-01", 1650.0)],
@@ -283,7 +346,7 @@ class FromTheUnits(unittest.TestCase):
 
         self.assertEqual(found.accounts[0].method, NEITHER)
         self.assertEqual(found.growth, 0.0)
-        self.assertIn("neither a log nor priced units", text)
+        self.assertIn("no complete log and no priced units", text)
         self.assertNotIn("Investment growth", text)
 
     def test_an_old_unit_count_says_deposits_are_missing(self) -> None:
@@ -316,6 +379,12 @@ class TheEdgesOfTheYear(unittest.TestCase):
 
         self.assertEqual((old.closing, old.added, old.growth), (1600.0, 500.0, 100.0))
         self.assertEqual((new.opening, new.closing, new.added), (1600.0, 1700.0, 0.0))
+
+    def test_only_a_reading_inside_the_year_counts(self) -> None:
+        new_year = [reading("2026-01-01", 1000.0)]
+
+        self.assertEqual(len(review(new_year).accounts), 1)
+        self.assertEqual(review(new_year, year=2025).accounts, ())
 
     def test_a_reading_too_old_to_carry_does_not_open_the_year(self) -> None:
         (one,) = review(

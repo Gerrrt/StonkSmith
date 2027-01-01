@@ -59,7 +59,7 @@ The last column of the table says how each account was split.
 | By | How | Where it applies |
 | --- | --- | --- |
 | `log` | Deposits, withdrawals and transfers the broker recorded | Accounts with a movement log, such as SnapTrade's |
-| `units` | A price change on units already held is growth; the rest of the change was added | Accounts with unit counts and prices but no log, such as TSP |
+| `units` | A price change on units already held is growth; the rest of the change was added | Accounts with unit counts and prices but no complete log, such as TSP |
 | `-` | Not split | Accounts with neither. Left out of added, growth and the return |
 
 What to know about each:
@@ -72,6 +72,9 @@ What to know about each:
   balance. See [*TSP*](brokers.md#tsp).
 - **By `log`, a deposit made on the last day** may be in the log before it is in the
   balance, which makes growth look smaller by that amount until the next reading.
+- **A log that stopped is not trusted.** If units keep growing more than a week after the
+  log's last entry, or a transfer arrived with no dollar amount or price, the account is
+  split by `units` instead, or not split when it has none.
 - **A movement type nothing recognises** is listed with its total, not guessed at.
 - **A movement sent twice counts once.** An aggregator can send its history again under
   new ids. Two equal deposits on one day are still two when a single run reported both.

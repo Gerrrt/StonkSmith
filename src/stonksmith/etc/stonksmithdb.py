@@ -518,9 +518,17 @@ class StonkSmithDBMenu(cmd.Cmd):
             self.failed = True
             return
 
-        stored: CashFlow | None = load(
-            directory=workspace_path(workspace=self.workspace)
-        )
+        stored: CashFlow | None = None
+
+        # The saving line is the only one this file feeds. Losing it is not
+        # losing the year, but it is not a clean run either.
+        try:
+            stored = load(directory=workspace_path(workspace=self.workspace))
+
+        except sqlite3.Error as error:
+            print(f"[-] Could not read the cash flow: {error}")
+            self.failed = True
+
         lines, failed = run(
             portfolio=read_workspace(workspace=self.workspace, with_history=True),
             year=int(asked) if asked else default_year(today=today),

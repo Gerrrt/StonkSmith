@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -74,9 +75,16 @@ ROUNDING: float = 1.0
 #: missing from it. Most schedules are monthly, so a month and a half.
 COUNT_DAYS: int = 45
 
+#: How long a deposit may take to go from the log into a unit count, and how
+#: much units may gain after that before the log is taken to have stopped. Below
+#: it is price and cash noise, which a quiet account also has.
+LOG_LAG: dt.timedelta = dt.timedelta(days=7)
+LOG_SLACK: float = 50.0
+LOG_SLACK_SHARE: float = 0.02
+
 #: Words in a movement's type that take money out of the account. Read before
 #: the words below, so "Contribution withdrawal" leaves rather than arrives.
-LEAVES: tuple[str, ...] = ("WITHDRAW", "REDEMPTION")
+LEAVES: tuple[str, ...] = ("WITHDRAW", "REDEMPTION", "DISBURSEMENT")
 
 #: Words that bring money in.
 ARRIVES: tuple[str, ...] = ("CONTRIBUTION", "DEPOSIT", "GIFT")
@@ -289,11 +297,36 @@ def default_year(today: dt.date) -> int:
 
 
 def _has(tx_type: str | None, words: tuple[str, ...]) -> bool:
-    """Whether a movement's type contains any of the upper-case words."""
+    """
+    Whether a word of a movement's type starts with any of these.
+
+    Starts, not contains: "FOREIGN" has "REI" inside it.
+    :param tx_type: The source's type
+    :param words: Upper-case words
+    :return: Whether one matches
+    :rtype: bool
+    """
 
     upper: str = (tx_type or "").upper()
 
-    return any(word in upper for word in words)
+    return any(re.search(rf"(?<![A-Z]){word}", upper) for word in words)
+
+
+def _crosses(row: TransactionRow) -> bool:
+    """Whether a movement's type names money going in or out of the account."""
+
+    # A "Contribution Fee" is a charge, which is growth lost and not money added.
+    return not _has(row.tx_type, CHARGES) and _has(
+        row.tx_type, (*LEAVES, *ARRIVES, EITHER_WAY)
+    )
+
+
+def _unvalued(row: TransactionRow) -> bool:
+    """Whether a movement crossed the account's edge at an unstated amount."""
+
+    return (
+        _crosses(row) and not crossing(row) and (row.value is None or bool(row.units))
+    )
 
 
 def _when(row: TransactionRow) -> dt.date | None:
@@ -329,6 +362,7 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
             row.symbol,
             row.description,
             row.units,
+            row.price,
             row.value,
             row.currency,
             row.processed_on,
@@ -353,6 +387,9 @@ def crossing(row: TransactionRow) -> float | None:
 
     # A transfer of shares can arrive with no dollar amount, only the units.
     amount: float = row.value or (row.units or 0.0) * (row.price or 0.0)
+
+    if _has(row.tx_type, CHARGES):
+        return None
 
     if _has(row.tx_type, LEAVES):
         return -abs(amount)
@@ -398,13 +435,14 @@ def _readings(
     kept: dict[AccountKey, list[NetWorthRow]] = {}
 
     for key, readings in found.items():
+        # An account read only either side of the year was not read in it.
+        if not any(row.date[:4] == str(year) for row in readings):
+            continue
+
         readings.sort(key=lambda row: row.date)
         before: list[NetWorthRow] = [row for row in readings if row.date <= start]
         after: list[NetWorthRow] = [row for row in readings if row.date > start]
-
-        # Nothing read inside the year is last year's account, not this one's.
-        if after:
-            kept[key] = before[-1:] + after
+        kept[key] = before[-1:] + after
 
     return kept
 
@@ -430,6 +468,10 @@ def _positions(
         run: tuple[str, str, str] = (row.broker, row.account_key, row.scraped_at)
 
         if not row.units:
+            # Worth something with no count: its gain would read as a deposit.
+            if row.units is None and row.value != 0:
+                broken.add(run)
+
             continue
 
         price: float | None = row.price or (
@@ -455,7 +497,7 @@ def unit_flows(
     Deposits inferred from what price does not explain.
     :param readings: One account's readings, oldest first
     :param positions: _positions()
-    :return: The flows, or None when fewer than two readings list their units
+    :return: The flows, or None when the first or last reading lists no units
     :rtype: tuple[Flow, ...] | None
     """
 
@@ -465,7 +507,11 @@ def unit_flows(
         if (run := (row.broker, row.account_key, row.scraped_at)) in positions
     ]
 
-    if len(listed) < 2:
+    # Both ends, or a change outside the listed stretch goes unexplained.
+    if len(listed) < 2 or listed[0][0] is not readings[0]:
+        return None
+
+    if listed[-1][0] is not readings[-1]:
         return None
 
     flows: list[Flow] = []
@@ -485,6 +531,50 @@ def unit_flows(
             flows.append(Flow(day=day, amount=rest))
 
     return tuple(flows)
+
+
+def _log_flows(
+    log: list[TransactionRow],
+    inferred: tuple[Flow, ...] | None,
+    first: NetWorthRow,
+    last: NetWorthRow,
+) -> tuple[Flow, ...] | None:
+    """
+    Deposits the log records, where it can be trusted to hold them all.
+
+    Balances go on being stored when a broker stops sharing movements, or never
+    started, so having a log is not proof it covers the span. Units that keep
+    growing well after its last entry are deposits it missed.
+    :param log: One account's movements, each once
+    :param inferred: unit_flows(), or None
+    :param first: The opening reading
+    :param last: The closing reading
+    :return: The flows, or None when the log cannot say
+    :rtype: tuple[Flow, ...] | None
+    """
+
+    start, end = as_date(first.date), as_date(last.date)
+    dated: list[tuple[dt.date, TransactionRow]] = [
+        (day, row) for row in log if (day := _when(row)) is not None
+    ]
+
+    if not dated or start is None or end is None:
+        return None
+
+    inside = [(day, row) for day, row in dated if start < day <= end]
+
+    if any(_unvalued(row) for _, row in inside):
+        return None
+
+    quiet: dt.date = max(day for day, _ in dated) + LOG_LAG
+    missed: float = sum(f.amount for f in inferred or () if f.day > quiet)
+
+    if missed > max(LOG_SLACK, LOG_SLACK_SHARE * (last.value or 0.0)):
+        return None
+
+    return tuple(
+        Flow(day=day, amount=amount) for day, row in inside if (amount := crossing(row))
+    )
 
 
 def _account_year(
@@ -509,22 +599,10 @@ def _account_year(
     if opened is None or closed is None:
         return None
 
-    flows: tuple[Flow, ...] | None
-    method: str
-
-    if log:
-        method = LOG
-        flows = tuple(
-            Flow(day=day, amount=amount)
-            for row in log
-            if (day := _when(row)) is not None
-            and opened < day <= closed
-            and (amount := crossing(row))
-        )
-
-    else:
-        method = UNITS
-        flows = unit_flows(readings=readings, positions=positions)
+    inferred = unit_flows(readings=readings, positions=positions)
+    flows = _log_flows(log=log, inferred=inferred, first=first, last=last)
+    method: str = LOG if flows is not None else UNITS
+    flows = inferred if flows is None else flows
 
     return AccountYear(
         # The newest name: a renamed account goes by what it is called now.
@@ -974,7 +1052,7 @@ def _account_lines(review: Review) -> list[str]:
 
     if any(one.method == UNITS for one in review.accounts):
         lines.append(
-            "[*] By units: no movement log, so money added is worked out from unit "
+            "[*] By units: no complete movement log, so money added comes from unit "
             "counts. A reinvested dividend counts as added there, not as growth."
         )
 
@@ -987,8 +1065,8 @@ def _account_lines(review: Review) -> list[str]:
 
     if missing := len(review.accounts) - len(review.split):
         lines.append(
-            f"[-] {missing} account(s) have neither a log nor priced units, so their "
-            "change is in none of the totals above."
+            f"[-] {missing} account(s) have no complete log and no priced units, so "
+            "their change is in none of the totals above."
         )
 
     return lines
