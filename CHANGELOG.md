@@ -9,6 +9,17 @@ the two disagree.
 
 ## [Unreleased]
 
+### Added
+
+- **`stonksmithdb review` looks back over a year.** It splits the change in your
+  accounts into money you added and growth, compares the growth with the same
+  money put into an index fund on the same days, and adds dividends, fund fees
+  and the savings rate. Any recorded year works: `stonksmithdb review 2026`. Each
+  account says whether its deposits came from the broker's own log or were worked
+  out from unit counts, and a year recorded from August says so rather than being
+  called a full one. `[REVIEW] benchmark` names the fund, VTI by default; blank
+  means no comparison and no network. See [docs/review.md](docs/review.md).
+
 ## [2.4.0] - 2027-01-01
 
 ### Added

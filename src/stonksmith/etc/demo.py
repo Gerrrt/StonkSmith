@@ -7,10 +7,9 @@ demo.py: The whole tool, run against a household that does not exist.
 ``uv run stonksmith-demo`` builds a throwaway home directory, fills a workspace
 with ninety days of invented accounts, and runs the read-only commands against
 it -- the morning brief, the freshness check, the allocation and fee audit,
-the tax-loss harvest finder, the cash flow and the retirement projection -- so
-anyone can
-see what StonkSmith produces without a brokerage login, a Google account or a
-single real figure.
+the tax-loss harvest finder, the cash flow, the year in review and the
+retirement projection -- so anyone can see what StonkSmith produces without a
+brokerage login, a Google account or a single real figure.
 
 **Isolation is by HOME, not by flags.** Every path StonkSmith uses is named
 relative to the home directory at import time (etc.paths), so the demo sets
@@ -102,6 +101,9 @@ expense_ratios =
     VXUS = 0.05
     BND = 0.03
     SPYM = 0.02
+
+[REVIEW]
+benchmark =
 
 [TAX]
 taxable_accounts =
@@ -548,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
         run(home, "stonksmithdb audit", db, "audit"),
         run(home, "stonksmithdb harvest", db, "harvest"),
         run(home, "stonksmithdb cashflow", db, "cashflow"),
+        run(home, "stonksmithdb review", db, "review"),
     ]
 
     if (home / ".stonksmith" / PAY_PAGE).exists():

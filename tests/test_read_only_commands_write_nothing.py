@@ -41,7 +41,7 @@ def survey(home: Path) -> dict[str, tuple[int, bytes]]:
     }
 
 
-class ReadOnlyCommands(unittest.TestCase):
+class Seeded(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -66,10 +66,12 @@ class ReadOnlyCommands(unittest.TestCase):
         ]
         conf.write_text("# the operator's own note\n" + "\n".join(lines) + "\n")
 
+
+class ReadOnlyCommands(Seeded):
     def test_each_read_only_command_writes_nothing(self) -> None:
         self.assertEqual(
             READ_ONLY_COMMANDS,
-            {"stale", "retirement", "audit", "harvest", "cashflow"},
+            {"stale", "retirement", "audit", "harvest", "cashflow", "review"},
         )
 
         for command in sorted(READ_ONLY_COMMANDS):
@@ -118,6 +120,25 @@ class TheHold(UserConfigMixin, unittest.TestCase):
         etc_config.get_config()
 
         self.assertIn("open_browser", self.path.read_text())
+
+
+class TheReview(Seeded):
+    def test_a_corrupt_cash_flow_costs_the_saving_line_and_not_the_year(self) -> None:
+        workspace = self.home / ".stonksmith" / "workspaces" / "default"
+        (workspace / "monarch.db").write_bytes(b"not a database" * 100)
+
+        done = subprocess.run(
+            [sys.executable, "-m", "stonksmith.etc.stonksmithdb", "review"],
+            env=isolated_home_env(str(self.home)),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Could not read the cash flow", done.stdout)
+        self.assertIn("Investment growth", done.stdout)
+        self.assertNotIn("Traceback", done.stderr)
 
 
 if __name__ == "__main__":

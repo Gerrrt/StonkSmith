@@ -519,6 +519,18 @@ uv run stonksmithdb harvest
 Name the taxable accounts under `[TAX] taxable_accounts` first. It reports and never
 trades; [`docs/harvest.md`](docs/harvest.md) has the rules it checks.
 
+Look back over a year: how much of the rise was money you put in and how much was
+growth, what the same deposits would have made in an index fund, and the dividends,
+fees and savings rate beside it:
+
+```bash
+uv run stonksmithdb review 2026
+```
+
+It covers what has been recorded and says where that starts. The index comparison is
+its only request, for the fund in `[REVIEW] benchmark`; leave that blank for none.
+[`docs/review.md`](docs/review.md) says how each figure is worked out.
+
 Hand the portfolio to [Wealthfolio](https://wealthfolio.app/) for charts and
 history, without making StonkSmith a Wealthfolio plugin:
 

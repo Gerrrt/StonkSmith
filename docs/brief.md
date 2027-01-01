@@ -171,9 +171,10 @@ about the holdings and an empty cache is a claim about the cache.
 
 #### Where the per-share figures come from
 
-`stonksmithdb dividends` — the only command in the tool that reaches a price feed on
-purpose. It asks the same chart endpoint the prices come from, with `&events=div`, so one
-request answers both and the two can never disagree about which symbol they describe.
+`stonksmithdb dividends` — the only command that asks a price feed about your holdings.
+([`stonksmithdb review`](review.md) asks it about one index fund.) It asks the same
+chart endpoint the prices come from, with `&events=div`, so one request answers both and
+the two can never disagree about which symbol they describe.
 
 It runs **beside the scrapes, not beside the brief**, and that is the whole reason it is a
 separate command. The brief's contract is no login, no browser, no network; a dividend
