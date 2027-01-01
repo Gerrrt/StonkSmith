@@ -106,6 +106,26 @@ class ReSentHistory(unittest.TestCase):
 
         self.assertEqual(len(read(*log)), 2)
 
+    def test_late_deposits_in_two_runs_of_one_day_still_count(self) -> None:
+        # Neither run repeats two days, so neither is a history sent again.
+        log = [
+            stored("2026-06-01"),
+            stored("2026-06-15"),
+            stored("2026-06-01", seen="2026-08-14 09:00:00"),
+            stored("2026-06-15", seen="2026-08-14 21:00:00"),
+        ]
+
+        self.assertEqual(len(read(*log)), 4)
+
+    def test_a_missing_date_is_not_a_second_day(self) -> None:
+        log = [
+            stored(day, seen=seen)
+            for seen in (FIRST, AGAIN)
+            for day in ("2026-06-01", "")
+        ]
+
+        self.assertEqual(len(read(*log)), 4)
+
     def test_two_equal_deposits_one_run_reported_are_two(self) -> None:
         twins = [stored("2026-06-01", nth=nth) for nth in range(2)]
         self.assertEqual(len(read(*twins)), 2)

@@ -1173,12 +1173,14 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
         same = _alike(row)
         earliest[same] = min(row.first_seen, earliest.get(same, row.first_seen))
 
-    repeated: dict[tuple[str, str], set[dt.date | None]] = {}
+    repeated: dict[tuple[str, str], set[dt.date]] = {}
 
     for row in stored:
-        if row.first_seen > earliest[_alike(row)]:
-            run = (row.broker, row.first_seen[:10])
-            repeated.setdefault(run, set()).add(movement_day(row))
+        day: dt.date | None = movement_day(row)
+
+        # A missing date is no evidence of a second day.
+        if day is not None and row.first_seen > earliest[_alike(row)]:
+            repeated.setdefault((row.broker, row.first_seen), set()).add(day)
 
     kept: list[int] = []
     seen: Counter[tuple[object, ...]] = Counter()
@@ -1187,7 +1189,7 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
     for at, row in zip(order, stored, strict=True):
         same = _alike(row)
         in_run[(*same, row.first_seen)] += 1
-        resent: bool = len(repeated.get((row.broker, row.first_seen[:10]), ())) > 1
+        resent: bool = len(repeated.get((row.broker, row.first_seen), ())) > 1
 
         if not resent or in_run[(*same, row.first_seen)] > seen[same]:
             seen[same] += 1
