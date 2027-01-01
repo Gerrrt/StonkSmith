@@ -11,6 +11,7 @@ import ast
 import configparser
 import datetime as dt
 import math
+import re
 import urllib.parse
 from collections.abc import Callable, Container, Iterable, Sequence
 from dataclasses import dataclass
@@ -1245,6 +1246,27 @@ def get_fee_flag() -> float:
         return DEFAULT_FEE_FLAG
 
     return flag if flag >= 0 else DEFAULT_FEE_FLAG
+
+
+def get_review_benchmark() -> tuple[str, str]:
+    """
+    The fund ``stonksmithdb review`` compares the year against.
+
+    Blank switches the comparison off, and with it the one request that command
+    makes. Anything that is not shaped like a ticker is refused rather than put
+    in a URL.
+    :return: (the ticker in upper case, or ""; why it was refused, or "")
+    :rtype: tuple[str, str]
+    """
+
+    raw: str = (
+        get_config().get(section="REVIEW", option="benchmark", fallback="").strip()
+    )
+
+    if raw and not re.fullmatch(r"[A-Za-z][A-Za-z0-9.-]{0,9}", raw):
+        return "", f"[REVIEW] benchmark is not a ticker: {raw!r}"
+
+    return raw.upper(), ""
 
 
 def get_taxable_accounts() -> list[str]:

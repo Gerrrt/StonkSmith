@@ -483,6 +483,61 @@ class StonkSmithDBMenu(cmd.Cmd):
         if failed:
             self.failed = True
 
+    def do_review(self, line: str) -> None:
+        """
+        Review one year: deposits against growth, and both against an index.
+
+        `review` alone means last year in January and this year after that;
+        `review 2026` names one. Reads the databases and writes nothing -- it is
+        in READ_ONLY_COMMANDS -- and makes one request, for the price of the
+        fund [REVIEW] benchmark names. Left blank, it reaches no network.
+
+        Exits non-zero when nothing was read that year, or a broker could not
+        be opened, because then every total is short by its money.
+        :param line: The year, or empty
+        :return: None
+        """
+
+        # Imported here for do_stale's reason: importing the shell must not
+        # touch $HOME, and these modules read the workspace.
+        from stonksmith.etc.cashflow import CashFlow, count_as_saving, load
+        from stonksmith.etc.config import get_monarch_savings_groups
+        from stonksmith.etc.portfolio import read_workspace, workspace_path
+        from stonksmith.etc.review import default_year, run
+
+        today: dt.date = dt.datetime.now(tz=dt.UTC).date()
+        asked: str = line.strip()
+
+        if asked and not (
+            asked.isascii()
+            and asked.isdigit()
+            and len(asked) == 4
+            and 1900 <= int(asked) <= today.year
+        ):
+            print(f"[-] Not a year up to {today.year}: {asked}. Try `review 2026`.")
+            self.failed = True
+            return
+
+        stored: CashFlow | None = load(
+            directory=workspace_path(workspace=self.workspace)
+        )
+        lines, failed = run(
+            portfolio=read_workspace(workspace=self.workspace, with_history=True),
+            year=int(asked) if asked else default_year(today=today),
+            today=today,
+            cashflow=(
+                count_as_saving(cashflow=stored, names=get_monarch_savings_groups())
+                if stored
+                else None
+            ),
+        )
+
+        for text in lines:
+            print(text)
+
+        if failed:
+            self.failed = True
+
     def do_audit(self, line: str) -> None:
         """
         Show the mix across every account, what overlaps, and what it costs.
@@ -1827,7 +1882,7 @@ class StonkSmithDBMenu(cmd.Cmd):
 #: are one-time and leave the data as it was; on a current, private workspace
 #: these commands change no file at all.
 READ_ONLY_COMMANDS: frozenset[str] = frozenset(
-    {"stale", "retirement", "audit", "harvest", "cashflow"}
+    {"stale", "retirement", "audit", "harvest", "cashflow", "review"}
 )
 
 #: Commands that start the way the read-only ones do -- no setup, no config
