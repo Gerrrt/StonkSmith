@@ -1155,8 +1155,9 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
 
     Two alike are not proof of that: a second deposit of the same size can post
     a run later than the first. A re-send repeats a stretch of history, so a run
-    is one only when it repeats movements from two days or more, in any of the
-    broker's accounts. Twins inside one run are always two movements.
+    is one only when it repeats movements from two days or more, in any account
+    at one brokerage: each is linked, and sent again, on its own. Twins inside
+    one run are always two movements.
     :param rows: Movements as stored
     :return: The movements, in the order given
     :rtype: list[TransactionRow]
@@ -1173,14 +1174,15 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
         same = _alike(row)
         earliest[same] = min(row.first_seen, earliest.get(same, row.first_seen))
 
-    repeated: dict[tuple[str, str], set[dt.date]] = {}
+    repeated: dict[tuple[str, str, str], set[dt.date]] = {}
 
     for row in stored:
         day: dt.date | None = movement_day(row)
 
         # A missing date is no evidence of a second day.
         if day is not None and row.first_seen > earliest[_alike(row)]:
-            repeated.setdefault((row.broker, row.first_seen), set()).add(day)
+            run = (row.broker, row.source, row.first_seen)
+            repeated.setdefault(run, set()).add(day)
 
     kept: list[int] = []
     seen: Counter[tuple[object, ...]] = Counter()
@@ -1189,7 +1191,8 @@ def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
     for at, row in zip(order, stored, strict=True):
         same = _alike(row)
         in_run[(*same, row.first_seen)] += 1
-        resent: bool = len(repeated.get((row.broker, row.first_seen), ())) > 1
+        run = (row.broker, row.source, row.first_seen)
+        resent: bool = len(repeated.get(run, ())) > 1
 
         if not resent or in_run[(*same, row.first_seen)] > seen[same]:
             seen[same] += 1

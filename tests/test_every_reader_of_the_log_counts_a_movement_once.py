@@ -41,11 +41,12 @@ def stored(
     seen: str = FIRST,
     description: str | None = None,
     nth: int = 0,
+    key: str = "key",
 ) -> tuple[Any, ...]:
     """One row in get_current_transactions() order."""
 
     return (
-        "key",
+        key,
         tx_type,
         None,
         description,
@@ -65,7 +66,8 @@ def read(*rows: tuple[Any, ...], source: str = "Schwab") -> list[TransactionRow]
 
     db = MagicMock()
     db.get_current_accounts.return_value = [
-        ("key", source, "Brokerage", None, None, 1.0, "USD", "2026-08-14", AGAIN)
+        (key, where, "Brokerage", None, None, 1.0, "USD", "2026-08-14", AGAIN)
+        for key, where in (("key", source), ("other", "Fidelity"))
     ]
     db.get_current_holdings.return_value = []
     db.get_current_transactions.return_value = list(rows)
@@ -116,6 +118,19 @@ class ReSentHistory(unittest.TestCase):
         ]
 
         self.assertEqual(len(read(*log)), 4)
+
+    def test_one_brokerages_re_send_says_nothing_about_another(self) -> None:
+        # Every account in a run shares its timestamp, whichever brokerage.
+        again = [
+            stored(day, seen=seen, key="other")
+            for seen in (FIRST, AGAIN)
+            for day in ("2026-06-01", "2026-06-15")
+        ]
+        late = [stored("2026-06-01", seen=seen) for seen in (FIRST, AGAIN)]
+        found = read(*again, *late)
+
+        self.assertEqual(sum(row.account_key == "key" for row in found), 2)
+        self.assertEqual(sum(row.account_key == "other" for row in found), 2)
 
     def test_a_missing_date_is_not_a_second_day(self) -> None:
         log = [

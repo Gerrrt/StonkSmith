@@ -269,8 +269,8 @@ reads the log. The database keeps what the source sent, so `show transactions`
 and `export transactions` still show both.
 
 - **History sent twice is listed once.** An aggregator can send its history again
-  under new ids. A run that repeats movements from two or more days is taken as
-  that. Otherwise two equal deposits on one day are two deposits.
+  under new ids. A run that repeats one brokerage's movements from two or more days
+  is taken as that. Otherwise two equal deposits on one day are two deposits.
 - **Margin interest at Schwab is negative.** SnapTrade has sent the same charge as
   positive one month and negative the next. Schwab describes interest it charged
   as `INTEREST 01/02THRU 01/30`, so that wording decides. Interest Schwab paid is
