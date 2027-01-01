@@ -35,11 +35,16 @@ from __future__ import annotations
 import datetime as dt
 import itertools
 import re
-from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from stonksmith.etc.portfolio import CARRY_DAYS, OBSERVED, account_label, as_date
+from stonksmith.etc.portfolio import (
+    CARRY_DAYS,
+    OBSERVED,
+    account_label,
+    as_date,
+    movement_day,
+)
 from stonksmith.helpers.quotes import (
     QuotesUnavailable,
     close_on,
@@ -365,79 +370,6 @@ def _unvalued(row: TransactionRow) -> bool:
     )
 
 
-def _when(row: TransactionRow) -> dt.date | None:
-    """When a movement settled, or traded where that is missing."""
-
-    return as_date(row.processed_on) or as_date(row.traded_on)
-
-
-def _alike(row: TransactionRow) -> tuple[object, ...]:
-    """Everything about a movement but the source's id and when it was seen."""
-
-    return (
-        row.broker,
-        row.account_key,
-        (row.tx_type or "").upper(),
-        row.symbol,
-        row.description,
-        row.units,
-        row.price,
-        row.value,
-        row.currency,
-        row.processed_on,
-        row.traded_on,
-    )
-
-
-def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
-    """
-    Each movement once, where a source has re-sent its history under new ids.
-
-    The database keys a movement on the source's own id. When an aggregator
-    rebuilds a connection it issues new ids for the same movements, every one
-    is stored a second time, and a sum over the log doubles.
-
-    Two alike are not proof of that: a second deposit of the same size can post
-    a run later than the first. A re-send repeats a stretch of history, so a run
-    is one only when it repeats movements from two days or more, in any of the
-    broker's accounts. Twins inside one run are always two movements.
-    :param rows: Movements as stored
-    :return: The movements, the first seen first
-    :rtype: list[TransactionRow]
-    """
-
-    # The log reads newest first, and a copy can only be told from its original
-    # once the original has been met.
-    stored: list[TransactionRow] = sorted(rows, key=lambda row: row.first_seen)
-    earliest: dict[tuple[object, ...], str] = {}
-
-    for row in stored:
-        same = _alike(row)
-        earliest[same] = min(row.first_seen, earliest.get(same, row.first_seen))
-
-    repeated: dict[tuple[str, str], set[dt.date | None]] = {}
-
-    for row in stored:
-        if row.first_seen > earliest[_alike(row)]:
-            run = (row.broker, row.first_seen[:10])
-            repeated.setdefault(run, set()).add(_when(row))
-
-    kept: list[TransactionRow] = []
-    seen: Counter[tuple[object, ...]] = Counter()
-    in_run: Counter[tuple[object, ...]] = Counter()
-
-    for row in stored:
-        same = _alike(row)
-        in_run[(*same, row.first_seen)] += 1
-        resent: bool = len(repeated.get((row.broker, row.first_seen[:10]), ())) > 1
-
-        if not resent or in_run[(*same, row.first_seen)] > seen[same]:
-            seen[same] += 1
-            kept.append(row)
-
-    return kept
-
-
 def crossing(row: TransactionRow) -> float | None:
     """
     The money a movement brought into the account, or took out.
@@ -666,7 +598,7 @@ def _log_flows(
 
     start, end = as_date(first.date), as_date(last.date)
     dated: list[tuple[dt.date, TransactionRow]] = [
-        (day, row) for row in log if (day := _when(row)) is not None
+        (day, row) for row in log if (day := movement_day(row)) is not None
     ]
 
     if not dated or start is None or end is None:
@@ -727,7 +659,7 @@ def _account_year(
     partial = unit_flows(readings=readings, positions=positions, whole=False)
     flows = _log_flows(log=log, inferred=partial, first=first, last=last)
     method: str = LOG if flows is not None else UNITS
-    began: dt.date | None = min(filter(None, map(_when, log)), default=None)
+    began: dt.date | None = min(filter(None, map(movement_day, log)), default=None)
     late: bool = flows is not None and partial is None and began is not None
     flows = inferred if flows is None else flows
 
@@ -768,7 +700,7 @@ def _income(
     days: list[dt.date] = []
 
     for row in rows:
-        day: dt.date | None = _when(row)
+        day: dt.date | None = movement_day(row)
 
         if day is None or day.year != year:
             continue
@@ -898,7 +830,6 @@ def build_review(
     :rtype: Review
     """
 
-    movements: list[TransactionRow] = distinct(portfolio.transactions)
     positions = _positions(portfolio.holdings_history)
     readings = _readings(
         rows=(row for row in portfolio.net_worth if row.currency == CURRENCY),
@@ -907,7 +838,7 @@ def build_review(
     )
     logs: dict[AccountKey, list[TransactionRow]] = {}
 
-    for row in movements:
+    for row in portfolio.transactions:
         logs.setdefault((row.broker, row.account_key), []).append(row)
 
     # From the history rather than today's holdings: a past year is judged on
@@ -937,7 +868,7 @@ def build_review(
         year=year,
         accounts=tuple(sorted(accounts.values(), key=lambda one: -one.closing)),
         income=_income(
-            rows=(row for row in movements if row.currency == CURRENCY),
+            rows=(row for row in portfolio.transactions if row.currency == CURRENCY),
             year=year,
             measured={key: (one.opened, one.closed) for key, one in accounts.items()},
         ),

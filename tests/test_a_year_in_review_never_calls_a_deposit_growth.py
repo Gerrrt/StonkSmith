@@ -12,8 +12,6 @@ pinned here:
 * an account with no log has them worked out from unit counts, and price moves
   on units already held are growth;
 * an account with neither is not split, rather than called all growth;
-* movements the aggregator re-sent under new ids count once. SnapTrade did this
-  to a live workspace, and a sum over the log doubled two months of deposits;
 * a deposit from before an account's first reading is already in that reading;
 * the year closes on a reading dated up to 1 January, which is the first one to
   hold money paid in on 31 December;
@@ -49,7 +47,6 @@ from stonksmith.etc.review import (
     Review,
     build_review,
     default_year,
-    distinct,
     in_the_index,
     report,
     run,
@@ -245,36 +242,6 @@ class FromTheLog(unittest.TestCase):
         ).accounts
 
         self.assertEqual((one.added, one.growth), (0.0, 100.0))
-
-    def test_history_re_sent_under_new_ids_counts_once(self) -> None:
-        log = [
-            moved(day, "TRANSFER", 250.0, seen=seen)
-            for seen in ("2026-08-06", "2026-08-14")
-            for day in ("2026-06-01", "2026-06-15")
-        ]
-
-        # Either order: the log is read back newest first.
-        for rows in (log, log[::-1]):
-            self.assertEqual(review(YEAR, rows).accounts[0].added, 500.0)
-
-    def test_an_equal_deposit_that_posted_a_run_later_still_counts(self) -> None:
-        log = [
-            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-06-02"),
-            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-06-03"),
-        ]
-
-        self.assertEqual(review(YEAR, log).accounts[0].added, 500.0)
-
-    def test_two_equal_deposits_one_run_reported_are_two(self) -> None:
-        log = [moved("2026-06-01", "TRANSFER", 250.0) for _ in range(2)]
-
-        self.assertEqual(len(distinct([*log, *log[:1]])), 3)
-        self.assertEqual(review(YEAR, log).accounts[0].added, 500.0)
-
-        other = moved("2026-06-15", "TRANSFER", 250.0)
-        again = [moved("2026-06-01", "TRANSFER", 250.0, seen="run-2")] * 2
-        later = moved("2026-06-15", "TRANSFER", 250.0, seen="run-2")
-        self.assertEqual(len(distinct([*log, other, *again, later])), 3)
 
     def test_a_movement_nothing_knows_is_named_only_where_it_matters(self) -> None:
         readings = [reading("2026-08-04", 1000.0), reading("2026-12-31", 1100.0)]

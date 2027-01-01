@@ -264,6 +264,18 @@ first four columns are the same, so the two join on `Broker` + `Account Key`.
 a movement is recorded once, keyed so a re-scrape of an overlapping window
 contributes only what is new, and kept. Same first four columns again.
 
+Two things are put right on the way out, for this tab and for everything else that
+reads the log. The database keeps what the source sent, so `show transactions`
+and `export transactions` still show both.
+
+- **History sent twice is listed once.** An aggregator can send its history again
+  under new ids. A run that repeats one brokerage's movements from two or more days
+  is taken as that. Otherwise two equal deposits on one day are two deposits.
+- **Margin interest at Schwab is negative.** SnapTrade has sent the same charge as
+  positive one month and negative the next. Schwab describes interest it charged
+  as `INTEREST 01/02THRU 01/30`, so that wording decides. Interest Schwab paid is
+  described differently and stays positive.
+
 | # | Column | |
 | --- | --- | --- |
 | 1-4 | `Broker`, `Source`, `Account`, `Account Key` | as above |

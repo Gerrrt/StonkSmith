@@ -425,6 +425,11 @@ def activity_rows(movement: TransactionRow) -> tuple[list[list[str]], str | None
     """
 
     kind: str | None = kind_of(tx_type=movement.tx_type)
+
+    # Amounts are written without a sign, so interest paid would read as earned.
+    if kind == "INTEREST" and (movement.value or 0.0) < 0:
+        kind = "FEE"
+
     date: str = movement.traded_on or movement.processed_on or ""
     amount: float | None = None if movement.value is None else abs(movement.value)
     symbol: str = (movement.symbol or "").strip()

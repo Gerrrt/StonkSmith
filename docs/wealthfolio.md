@@ -86,7 +86,7 @@ rules are checked in this order:
 | `SELL`, `SOLD`, `REDEMPTION` | `SELL` |
 | `BUY`, `PURCHASE`, `REI`, `REINVEST` | `BUY` |
 | `DIVIDEND`, `DISTRIBUTION` | `DIVIDEND`, with its symbol |
-| `INTEREST` | `INTEREST` |
+| `INTEREST` | `INTEREST`, or `FEE` when it was charged to you |
 | `CONTRIBUTION`, `DEPOSIT` | `DEPOSIT`, then a `BUY` if it bought units |
 | `WITHDRAWAL` | `WITHDRAWAL` |
 
