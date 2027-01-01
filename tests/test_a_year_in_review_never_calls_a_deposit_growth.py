@@ -311,7 +311,11 @@ class FromTheLog(unittest.TestCase):
 
     def test_a_log_that_stopped_gives_way_to_the_units(self) -> None:
         readings = [*YEAR[:1], reading("2026-06-01", 1000.0), YEAR[1]]
-        log = [moved("2026-02-01", "DIVIDEND", 1.0)]
+        # The second came after the year, and must not vouch for it.
+        log = [
+            moved("2026-02-01", "DIVIDEND", 1.0),
+            moved("2027-01-04", "DIVIDEND", 1.0),
+        ]
 
         for units, method, added in ((16, UNITS, 600.0), (10, LOG, 0.0)):
             with self.subTest(units=units):

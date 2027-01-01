@@ -599,7 +599,8 @@ def _log_flows(
     if any(_unvalued(row) for _, row in inside):
         return None
 
-    quiet: dt.date = max(day for day, _ in dated) + LOG_LAG
+    # Up to the closing reading: what was logged since says nothing of the span.
+    quiet: dt.date = max((d for d, _ in dated if d <= end), default=start) + LOG_LAG
     began: dt.date = min(day for day, _ in dated) - LOG_LAG
     missed: float = sum(
         f.amount for f in inferred or () if f.day < began or f.day > quiet
