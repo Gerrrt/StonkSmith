@@ -216,11 +216,22 @@ class FromTheLog(unittest.TestCase):
 
     def test_history_re_sent_under_new_ids_counts_once(self) -> None:
         log = [
-            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-08-06"),
-            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-08-14"),
+            moved(day, "TRANSFER", 250.0, seen=seen)
+            for seen in ("2026-08-06", "2026-08-14")
+            for day in ("2026-06-01", "2026-06-15")
         ]
 
-        self.assertEqual(review(YEAR, log).accounts[0].added, 250.0)
+        # Either order: the log is read back newest first.
+        for rows in (log, log[::-1]):
+            self.assertEqual(review(YEAR, rows).accounts[0].added, 500.0)
+
+    def test_an_equal_deposit_that_posted_a_run_later_still_counts(self) -> None:
+        log = [
+            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-06-02"),
+            moved("2026-06-01", "TRANSFER", 250.0, seen="2026-06-03"),
+        ]
+
+        self.assertEqual(review(YEAR, log).accounts[0].added, 500.0)
 
     def test_two_equal_deposits_one_run_reported_are_two(self) -> None:
         log = [moved("2026-06-01", "TRANSFER", 250.0) for _ in range(2)]
@@ -228,8 +239,10 @@ class FromTheLog(unittest.TestCase):
         self.assertEqual(len(distinct([*log, *log[:1]])), 3)
         self.assertEqual(review(YEAR, log).accounts[0].added, 500.0)
 
+        other = moved("2026-06-15", "TRANSFER", 250.0)
         again = [moved("2026-06-01", "TRANSFER", 250.0, seen="run-2")] * 2
-        self.assertEqual(len(distinct([*log, *again])), 2)
+        later = moved("2026-06-15", "TRANSFER", 250.0, seen="run-2")
+        self.assertEqual(len(distinct([*log, other, *again, later])), 3)
 
     def test_a_movement_nothing_knows_is_named_only_where_it_matters(self) -> None:
         readings = [reading("2026-08-04", 1000.0), reading("2026-12-31", 1100.0)]
@@ -265,6 +278,36 @@ class FromTheLog(unittest.TestCase):
         found = review(YEAR, [moved("2026-06-01", "FOREIGN ADJUSTMENT", 5.0)])
 
         self.assertEqual(found.income.unknown, (("FOREIGN ADJUSTMENT", 5.0),))
+
+    def test_a_log_that_began_late_gives_way_to_the_units(self) -> None:
+        readings = [*YEAR[:1], reading("2026-06-01", 1600.0), YEAR[1]]
+        log = [moved("2026-10-01", "DIVIDEND", 1.0)]
+        units = [
+            held("2026-01-01", 10, 100.0),
+            held("2026-06-01", 16, 100.0),
+            held("2026-12-31", 16, 100.0),
+        ]
+        (one,) = review(readings, log, units).accounts
+        unproven = review(readings, log)
+
+        self.assertEqual((one.method, one.added), (UNITS, 600.0))
+        self.assertIn(
+            "its movement log begins 2026-10-01", "\n".join(report(unproven)[0])
+        )
+
+    def test_a_deposit_held_before_it_settled_does_not_discredit_the_log(self) -> None:
+        readings = [*YEAR[:1], reading("2026-12-25", 1600.0), YEAR[1]]
+        (one,) = review(
+            readings,
+            [moved("2026-12-28", "CONTRIBUTION", 600.0)],
+            [
+                held("2026-01-01", 10, 100.0),
+                held("2026-12-25", 16, 100.0),
+                held("2026-12-31", 16, 100.0),
+            ],
+        ).accounts
+
+        self.assertEqual((one.method, one.added), (LOG, 600.0))
 
     def test_a_log_that_stopped_gives_way_to_the_units(self) -> None:
         readings = [*YEAR[:1], reading("2026-06-01", 1000.0), YEAR[1]]
@@ -482,7 +525,9 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
 
         # 1000 from the start: 1.21 x 1.1 for the dividend. 500 from 1 June,
         # bought on the ex-date and so not paid it: 1.1.
-        self.assertAlmostEqual(in_the_index(found, FUND) or 0.0, 331.0 + 50.0)
+        for gain in in_the_index(found, FUND) or (0.0, 0.0):
+            self.assertAlmostEqual(gain, 331.0 + 50.0)
+
         self.assertIn(
             "would have grown $381: you were $281 behind.",
             "\n".join(report(found, FUND)[0]),
@@ -520,7 +565,30 @@ class TheIndex(UserConfigMixin, unittest.TestCase):
         )
         found = review(YEAR, [moved("2026-12-31", "CONTRIBUTION", 500.0)])
 
-        self.assertAlmostEqual(in_the_index(found, fund, lagging=True) or 0.0, 0.0)
+        # Only the opening 1000 doubled, or had not yet.
+        self.assertEqual(in_the_index(found, fund), (0.0, 1000.0))
+
+    def test_each_end_can_hold_either_close(self) -> None:
+        """Moving both ends together once gave $100 either way, falsely exact."""
+
+        fund = Benchmark(
+            symbol="VTI",
+            prices={
+                dt.date(2026, 1, 4): 100.0,
+                dt.date(2026, 1, 5): 110.0,
+                dt.date(2026, 12, 30): 110.0,
+                dt.date(2026, 12, 31): 121.0,
+            },
+            dividends={},
+        )
+        found = review(
+            [reading("2026-01-05", 1000.0), reading("2026-12-31", 1000.0)],
+            [moved("2026-06-01", "DIVIDEND", 1.0)],
+        )
+        low, high = in_the_index(found, fund) or (1.0, 1.0)
+
+        self.assertAlmostEqual(low, 0.0)
+        self.assertAlmostEqual(high, 210.0)
 
     def test_a_fund_younger_than_the_money_is_not_compared(self) -> None:
         young = Benchmark("NEW", {dt.date(2026, 6, 1): 1.0}, {})

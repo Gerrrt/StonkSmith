@@ -75,9 +75,10 @@ ROUNDING: float = 1.0
 #: missing from it. Most schedules are monthly, so a month and a half.
 COUNT_DAYS: int = 45
 
-#: How long a deposit may take to go from the log into a unit count, and how
-#: much units may gain after that before the log is taken to have stopped. Below
-#: it is price and cash noise, which a quiet account also has.
+#: How far a deposit's date in the log may sit from the reading that first shows
+#: it, either way, since settling takes days. Units that move by more than the
+#: slack outside that mean the log has a gap; below it is price and cash noise,
+#: which a quiet account also has.
 LOG_LAG: dt.timedelta = dt.timedelta(days=7)
 LOG_SLACK: float = 50.0
 LOG_SLACK_SHARE: float = 0.02
@@ -141,6 +142,9 @@ class AccountYear:
     method: str = NEITHER
     #: The date the newest unit count was true, where the source dates it.
     counted: dt.date | None = None
+    #: The log's first entry, where it is later than the first reading and no
+    #: unit counts exist to show whether anything came before it.
+    unchecked: dt.date | None = None
 
     @property
     def stale_count(self) -> bool:
@@ -335,42 +339,67 @@ def _when(row: TransactionRow) -> dt.date | None:
     return as_date(row.processed_on) or as_date(row.traded_on)
 
 
+def _alike(row: TransactionRow) -> tuple[object, ...]:
+    """Everything about a movement but the source's id and when it was seen."""
+
+    return (
+        row.broker,
+        row.account_key,
+        (row.tx_type or "").upper(),
+        row.symbol,
+        row.description,
+        row.units,
+        row.price,
+        row.value,
+        row.currency,
+        row.processed_on,
+        row.traded_on,
+    )
+
+
 def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
     """
     Each movement once, where a source has re-sent its history under new ids.
 
     The database keys a movement on the source's own id. When an aggregator
     rebuilds a connection it issues new ids for the same movements, every one
-    is stored a second time, and a sum over the log doubles. Two rows alike in
-    every field but the id are one movement when different runs first saw them,
-    and two when one run did: a run reports the source's whole window, so twins
-    inside it are two deposits of the same size on the same day.
+    is stored a second time, and a sum over the log doubles.
+
+    Two alike are not proof of that: a second deposit of the same size can post
+    a run later than the first. A re-send repeats a stretch of history, so a run
+    is one only when it repeats movements from two days or more, in any of the
+    broker's accounts. Twins inside one run are always two movements.
     :param rows: Movements as stored
-    :return: The movements, in the order given
+    :return: The movements, the first seen first
     :rtype: list[TransactionRow]
     """
+
+    # The log reads newest first, and a copy can only be told from its original
+    # once the original has been met.
+    stored: list[TransactionRow] = sorted(rows, key=lambda row: row.first_seen)
+    earliest: dict[tuple[object, ...], str] = {}
+
+    for row in stored:
+        same = _alike(row)
+        earliest[same] = min(row.first_seen, earliest.get(same, row.first_seen))
+
+    repeated: dict[tuple[str, str], set[dt.date | None]] = {}
+
+    for row in stored:
+        if row.first_seen > earliest[_alike(row)]:
+            run = (row.broker, row.first_seen[:10])
+            repeated.setdefault(run, set()).add(_when(row))
 
     kept: list[TransactionRow] = []
     seen: Counter[tuple[object, ...]] = Counter()
     in_run: Counter[tuple[object, ...]] = Counter()
 
-    for row in rows:
-        same: tuple[object, ...] = (
-            row.broker,
-            row.account_key,
-            (row.tx_type or "").upper(),
-            row.symbol,
-            row.description,
-            row.units,
-            row.price,
-            row.value,
-            row.currency,
-            row.processed_on,
-            row.traded_on,
-        )
+    for row in stored:
+        same = _alike(row)
         in_run[(*same, row.first_seen)] += 1
+        resent: bool = len(repeated.get((row.broker, row.first_seen[:10]), ())) > 1
 
-        if in_run[(*same, row.first_seen)] > seen[same]:
+        if not resent or in_run[(*same, row.first_seen)] > seen[same]:
             seen[same] += 1
             kept.append(row)
 
@@ -492,12 +521,16 @@ def _positions(
 def unit_flows(
     readings: list[NetWorthRow],
     positions: dict[tuple[str, str, str], dict[str, tuple[float, float]]],
+    whole: bool = True,
 ) -> tuple[Flow, ...] | None:
     """
     Deposits inferred from what price does not explain.
     :param readings: One account's readings, oldest first
     :param positions: _positions()
-    :return: The flows, or None when the first or last reading lists no units
+    :param whole: Whether the first and last readings must both list units. A
+        change outside the listed stretch goes unexplained, which a split of
+        the year cannot allow and a check on a log can
+    :return: The flows, or None when too few readings list their units
     :rtype: tuple[Flow, ...] | None
     """
 
@@ -507,11 +540,10 @@ def unit_flows(
         if (run := (row.broker, row.account_key, row.scraped_at)) in positions
     ]
 
-    # Both ends, or a change outside the listed stretch goes unexplained.
-    if len(listed) < 2 or listed[0][0] is not readings[0]:
+    if len(listed) < 2:
         return None
 
-    if listed[-1][0] is not readings[-1]:
+    if whole and not (listed[0][0] is readings[0] and listed[-1][0] is readings[-1]):
         return None
 
     flows: list[Flow] = []
@@ -542,11 +574,12 @@ def _log_flows(
     """
     Deposits the log records, where it can be trusted to hold them all.
 
-    Balances go on being stored when a broker stops sharing movements, or never
-    started, so having a log is not proof it covers the span. Units that keep
-    growing well after its last entry are deposits it missed.
+    Balances go on being stored when a broker stops sharing movements, and can
+    predate the first it shared, so having a log is not proof it covers the
+    span. Units that move well before its first entry, or after its last, are
+    deposits or withdrawals it missed.
     :param log: One account's movements, each once
-    :param inferred: unit_flows(), or None
+    :param inferred: unit_flows() over whatever readings list units, or None
     :param first: The opening reading
     :param last: The closing reading
     :return: The flows, or None when the log cannot say
@@ -567,9 +600,12 @@ def _log_flows(
         return None
 
     quiet: dt.date = max(day for day, _ in dated) + LOG_LAG
-    missed: float = sum(f.amount for f in inferred or () if f.day > quiet)
+    began: dt.date = min(day for day, _ in dated) - LOG_LAG
+    missed: float = sum(
+        f.amount for f in inferred or () if f.day < began or f.day > quiet
+    )
 
-    if missed > max(LOG_SLACK, LOG_SLACK_SHARE * (last.value or 0.0)):
+    if abs(missed) > max(LOG_SLACK, LOG_SLACK_SHARE * (last.value or 0.0)):
         return None
 
     return tuple(
@@ -600,8 +636,11 @@ def _account_year(
         return None
 
     inferred = unit_flows(readings=readings, positions=positions)
-    flows = _log_flows(log=log, inferred=inferred, first=first, last=last)
+    partial = unit_flows(readings=readings, positions=positions, whole=False)
+    flows = _log_flows(log=log, inferred=partial, first=first, last=last)
     method: str = LOG if flows is not None else UNITS
+    began: dt.date | None = min(filter(None, map(_when, log)), default=None)
+    late: bool = flows is not None and partial is None and began is not None
     flows = inferred if flows is None else flows
 
     return AccountYear(
@@ -614,6 +653,7 @@ def _account_year(
         flows=flows or (),
         method=NEITHER if flows is None else method,
         counted=counted,
+        unchecked=began if late and began and began > opened else None,
     )
 
 
@@ -831,9 +871,7 @@ def build_review(
     )
 
 
-def in_the_index(
-    review: Review, benchmark: Benchmark, lagging: bool = False
-) -> float | None:
+def in_the_index(review: Review, benchmark: Benchmark) -> tuple[float, float] | None:
     """
     What the same money, on the same days, would have gained in one fund.
 
@@ -841,33 +879,41 @@ def in_the_index(
     deposit on its own day, so the comparison differs only in what was held.
 
     A reading is dated when it was taken, and taken before the day's prices are
-    out it holds the close before. Nothing stored says which, so ``lagging``
-    prices every reading one close earlier. Deposits are dated by the broker
-    and do not move.
+    out it holds the close before. Nothing stored says which, and one account's
+    first reading says nothing of its last or of another account's, so each is
+    priced every way and the extremes are added up. Deposits are dated by the
+    broker and do not move.
     :param review: The year
     :param benchmark: The fund
-    :param lagging: Whether each reading holds the close before its date
-    :return: The gain, or None when the fund's prices do not reach back far enough
-    :rtype: float | None
+    :return: The least and most it could have gained, or None when the fund's
+        prices do not reach back far enough
+    :rtype: tuple[float, float] | None
     """
 
-    gained: float = 0.0
-    back: dt.timedelta = dt.timedelta(days=1 if lagging else 0)
+    least: float = 0.0
+    most: float = 0.0
 
     for one in review.split:
-        opening = Flow(day=one.opened - back, amount=one.opening)
+        gains: list[float] = []
 
-        for flow in (opening, *one.flows):
-            # Money added on the last day has had no time to grow, either way.
-            end: dt.date = max(one.closed - back, flow.day)
-            part = benchmark.growth_of(flow.amount, start=flow.day, end=end)
+        for early, late in itertools.product((0, 1), repeat=2):
+            opened: dt.date = one.opened - dt.timedelta(days=early)
+            closed: dt.date = one.closed - dt.timedelta(days=late)
+            parts: list[float | None] = [
+                # Money added on the last day has had no time to grow.
+                benchmark.growth_of(flow.amount, flow.day, max(closed, flow.day))
+                for flow in (Flow(day=opened, amount=one.opening), *one.flows)
+            ]
 
-            if part is None:
+            if None in parts:
                 return None
 
-            gained += part
+            gains.append(sum(part for part in parts if part is not None))
 
-    return gained
+        least += min(gains)
+        most += max(gains)
+
+    return least, most
 
 
 def fetch_benchmark(symbol: str, start: dt.date, end: dt.date) -> Benchmark:
@@ -983,13 +1029,9 @@ def _benchmark_lines(
     if benchmark is None:
         return [f"[-] No index comparison: {problem}"] if problem else []
 
-    found: list[float | None] = [
-        in_the_index(review=review, benchmark=benchmark, lagging=lagging)
-        for lagging in (False, True)
-    ]
-    gains: list[float] = sorted(gain for gain in found if gain is not None)
+    gains: tuple[float, float] | None = in_the_index(review, benchmark)
 
-    if len(gains) < len(found):
+    if gains is None:
         return [
             (
                 f"[-] No index comparison: {benchmark.symbol} has no price as old as "
@@ -1061,6 +1103,13 @@ def _account_lines(review: Review) -> list[str]:
         "in since is in neither Added nor Last."
         for one in review.accounts
         if one.stale_count
+    )
+
+    lines.extend(
+        f"[!] {one.label}: its movement log begins {one.unchecked}, so anything "
+        "paid in before then is counted as growth."
+        for one in review.accounts
+        if one.unchecked
     )
 
     if missing := len(review.accounts) - len(review.split):

@@ -72,12 +72,13 @@ What to know about each:
   balance. See [*TSP*](brokers.md#tsp).
 - **By `log`, a deposit made on the last day** may be in the log before it is in the
   balance, which makes growth look smaller by that amount until the next reading.
-- **A log that stopped is not trusted.** If units keep growing more than a week after the
-  log's last entry, or a transfer arrived with no dollar amount or price, the account is
+- **A log with a gap at either end is not trusted.** If units move more than a week
+  before the log's first entry or after its last, or a transfer arrived with no dollar amount or price, the account is
   split by `units` instead, or not split when it has none.
 - **A movement type nothing recognises** is listed with its total, not guessed at.
-- **A movement sent twice counts once.** An aggregator can send its history again under
-  new ids. Two equal deposits on one day are still two when a single run reported both.
+- **History sent twice counts once.** An aggregator can send its history again under new
+  ids. A run that repeats movements from two or more days is taken as that. Otherwise two
+  equal deposits on one day are two deposits.
 
 The return is the **Modified Dietz** method: growth divided by the money at work, where
 each deposit counts for the share of the span it was invested. It is never annualised,
@@ -102,8 +103,8 @@ Leave `benchmark` blank for no comparison and no request. If the feed does not a
 that line says so and the rest of the report stands.
 
 **The answer is often a range.** A balance read before the day's prices are out holds the
-previous close, and nothing stored says which one it held. `review` works the comparison
-out both ways and prints both ends. A 2% day at the start of a short span can make that
+previous close, and nothing stored says which one it held. `review` prices
+each account's first and last reading both ways and prints the least and the most. A 2% day at the start of a short span can make that
 range wide. Readings taken when markets were closed have only one answer.
 
 ## Dividends, fees and saving
