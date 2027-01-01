@@ -81,6 +81,7 @@ def held(
     key: str = "a",
     symbol: str = "VTI",
     units_as_of: str | None = None,
+    currency: str = "USD",
 ) -> HoldingRow:
     return HoldingRow(
         broker="snaptrade",
@@ -93,6 +94,7 @@ def held(
         as_of=day,
         scraped_at=f"{day} 21:00:00",
         units_as_of=units_as_of,
+        currency=currency,
     )
 
 
@@ -105,6 +107,7 @@ def moved(
     units: float | None = None,
     price: float | None = None,
     symbol: str | None = None,
+    currency: str = "USD",
 ) -> TransactionRow:
     return TransactionRow(
         broker="snaptrade",
@@ -116,6 +119,7 @@ def moved(
         units=units,
         price=price,
         symbol=symbol,
+        currency=currency,
         processed_on=day,
         first_seen=seen,
         external_id=f"{seen}-{day}-{tx_type}-{value}",
@@ -203,6 +207,29 @@ class FromTheLog(unittest.TestCase):
         ).income
 
         self.assertEqual(income.dividends, 40.0)
+
+    def test_a_reinvested_payout_is_income_and_not_a_withdrawal(self) -> None:
+        found = review(
+            YEAR,
+            [
+                moved("2026-06-01", "Distribution", 70.0),
+                moved("2026-06-01", "Distribution Reinvestment", -70.0),
+                moved("2026-06-02", "Capital Gain Distribution", 40.0),
+                moved("2026-06-02", "Capital Gain Reinvest", -40.0),
+            ],
+        )
+
+        self.assertEqual(found.accounts[0].added, 0.0)
+        self.assertEqual(found.income.dividends, 70.0)
+        self.assertEqual(found.income.capital_gains, 40.0)
+
+    def test_money_in_another_currency_is_not_called_growth(self) -> None:
+        log = [moved("2026-06-01", "CONTRIBUTION", 500.0, currency="EUR")]
+
+        self.assertEqual(review(YEAR, log).accounts[0].method, NEITHER)
+        # A dividend in euros crossed nothing, so the log still stands.
+        log = [moved("2026-06-01", "DIVIDEND", 5.0, currency="EUR")]
+        self.assertEqual(review(YEAR, log).accounts[0].method, LOG)
 
     def test_shares_transferred_with_no_dollar_amount_are_priced(self) -> None:
         (one,) = review(
@@ -413,6 +440,62 @@ class FromTheUnits(unittest.TestCase):
 
         self.assertEqual((one.added, one.growth), (220.0, 100.0))
 
+    def test_a_stock_split_is_neither(self) -> None:
+        flat = [reading("2026-01-01", 1000.0), reading("2026-12-31", 1000.0)]
+
+        for units, price, method, added in (
+            (20.0, 50.0, UNITS, 0.0),
+            (1.0, 1000.0, UNITS, 0.0),
+            (15.0, 1000.0 / 15, UNITS, 0.0),
+            # Units that do not divide evenly: a split and a purchase, or a crash.
+            (18.5, 1000.0 / 18.5, NEITHER, 0.0),
+            # Half as many again in a fall of a tenth is a purchase.
+            (15.0, 90.0, UNITS, 100.0),
+        ):
+            with self.subTest(units=units, price=price):
+                (one,) = review(
+                    flat,
+                    holdings=[
+                        held("2026-01-01", 10, 100.0),
+                        held("2026-12-31", units, price),
+                    ],
+                ).accounts
+
+                self.assertEqual(one.method, method)
+                self.assertAlmostEqual(one.added, added)
+
+    def test_a_price_in_another_currency_leaves_the_account_unsplit(self) -> None:
+        (one,) = review(
+            YEAR,
+            holdings=[
+                held("2026-01-01", 10, 100.0, currency="EUR"),
+                held("2026-12-31", 10, 110.0, currency="EUR"),
+            ],
+        ).accounts
+
+        self.assertEqual(one.method, NEITHER)
+
+    def test_a_reading_of_no_units_holds_nothing(self) -> None:
+        found = review(
+            [
+                reading("2026-01-01", 1000.0),
+                reading("2026-07-02", 1000.0),
+                reading("2026-12-31", 1000.0),
+            ],
+            holdings=[
+                held("2026-01-01", 10, 100.0),
+                held("2026-07-02", 0.0, 100.0),
+                held("2026-12-31", 0.0, 100.0),
+            ],
+            ratios={"VTI": 1.0},
+        )
+
+        self.assertEqual(
+            (found.accounts[0].method, found.accounts[0].added), (UNITS, 0)
+        )
+        # Half a year of 1% on 1000, and nothing once it was sold.
+        self.assertAlmostEqual(found.fees.amount, 1000 * 0.01 * 182 / 365)
+
     def test_a_sale_to_cash_is_neither(self) -> None:
         (one,) = review(
             [reading("2026-01-01", 1000.0), reading("2026-06-01", 1000.0)],
@@ -433,7 +516,7 @@ class FromTheUnits(unittest.TestCase):
 
         self.assertEqual(found.accounts[0].method, NEITHER)
         self.assertEqual(found.growth, 0.0)
-        self.assertIn("no complete log and no priced units", text)
+        self.assertIn("no unit counts that settle it", text)
         self.assertNotIn("Investment growth", text)
 
     def test_an_old_unit_count_says_deposits_are_missing(self) -> None:
@@ -745,7 +828,7 @@ class Switched(UserConfigMixin, unittest.TestCase):
         self.assertNotIn("index comparison", "\n".join(lines))
 
 
-class FeesAndSaving(unittest.TestCase):
+class FeesAndSaving(UserConfigMixin, unittest.TestCase):
     def test_fees_are_charged_for_the_days_held_and_gaps_are_named(self) -> None:
         found = review(
             YEAR,
@@ -772,6 +855,22 @@ class FeesAndSaving(unittest.TestCase):
             "Saved $250 of $1,000 income (25% of income) over 1 full month(s)",
             "\n".join(report(found)[0]),
         )
+
+    def test_a_misspelt_savings_group_is_named(self) -> None:
+        cashflow = CashFlow(
+            months=(Month("2026-11-01", 1000.0, 750.0, complete=True),),
+            unmatched=("Investmnts",),
+        )
+
+        with patch("requests.get", side_effect=requests.ConnectionError):
+            lines, _ = run(
+                portfolio=Portfolio(net_worth=tuple(net_worth_history(YEAR))),
+                year=2026,
+                today=TODAY,
+                cashflow=cashflow,
+            )
+
+        self.assertIn("savings_groups names 'Investmnts'", "\n".join(lines))
 
 
 if __name__ == "__main__":

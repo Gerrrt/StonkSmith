@@ -75,6 +75,12 @@ What to know about each:
 - **A log with a gap at either end is not trusted.** If units move more than a week
   before the log's first entry or after its last, or a transfer arrived with no dollar amount or price, the account is
   split by `units` instead, or not split when it has none.
+- **A stock split is neither.** When units and price move opposite ways by a whole
+  multiple, such as 2 for 1 or 3 for 2, nothing was added. When it looks like a split but
+  the units do not divide evenly, the account is not split by `units`.
+- **Only dollars are measured.** Holdings priced in another currency are not split by
+  `units`, and a deposit made in one rules out the `log`, because `review` knows no
+  exchange rate.
 - **A redemption is a sale when it names a fund**, and the money is still in the account.
   One that names none, as a 529 plan's page lists it, counts as money withdrawn.
 - **A movement type nothing recognises** is listed with its total, not guessed at.

@@ -659,6 +659,21 @@ def _rate(value: float | None) -> str:
     return "-" if value is None else f"{value * 100:.0f}%"
 
 
+def unmatched_lines(cashflow: CashFlow) -> list[str]:
+    """
+    The configured saving groups no stored month has, one line each.
+    :param cashflow: count_as_saving()
+    :return: Lines to print
+    :rtype: list[str]
+    """
+
+    return [
+        f"[!] [MONARCH] savings_groups names {name!r}, which no month read "
+        "from Monarch has. Check it against Monarch's category groups."
+        for name in cashflow.unmatched
+    ]
+
+
 def report(cashflow: CashFlow | None) -> tuple[list[str], bool]:
     """
     The cash-flow view, as lines.
@@ -708,11 +723,7 @@ def report(cashflow: CashFlow | None) -> tuple[list[str], bool]:
             + ", ".join(cashflow.saving_groups)
         )
 
-    lines.extend(
-        f"[!] [MONARCH] savings_groups names {name!r}, which no month read "
-        "from Monarch has. Check it against Monarch's category groups."
-        for name in cashflow.unmatched
-    )
+    lines.extend(unmatched_lines(cashflow=cashflow))
 
     if not cashflow.months[-1].complete:
         lines.append("[*] * The month is not over; it is left out of every average.")

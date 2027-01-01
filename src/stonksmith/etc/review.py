@@ -115,6 +115,13 @@ INTERNAL: tuple[str, ...] = (
     *REDEEMED,
 )
 
+#: How near a unit count must be to a whole multiple to be a stock split, how
+#: near the price must be to moving the other way by as much, and how far a
+#: price must move before units that do not divide evenly leave it in doubt.
+SPLIT_UNITS: float = 0.01
+SPLIT_PRICE: float = 0.15
+SPLIT_DOUBT: float = 0.6
+
 #: The public chart endpoint the manual broker and ``dividends`` already use,
 #: asked for a span of dates. It is sent a ticker and two dates, never a figure.
 BENCHMARK_URL: str = (
@@ -454,8 +461,13 @@ def crossing(row: TransactionRow) -> float | None:
     if _has(row.tx_type, (EITHER_WAY,)):
         return amount
 
-    # An IRA's "distribution" is money leaving. A fund's is income arriving.
-    if _has(row.tx_type, ("DISTRIBUTION",)) and amount < 0:
+    # An IRA's "distribution" is money leaving. A fund's is income arriving,
+    # and one reinvested is the purchase it paid for.
+    if (
+        _has(row.tx_type, ("DISTRIBUTION",))
+        and not _has(row.tx_type, ("REINVEST",))
+        and amount < 0
+    ):
         return amount
 
     return None
@@ -509,7 +521,8 @@ def _positions(
 
     Two rows of one symbol are one position: TSP writes its estimated units
     apart from its stated ones. A reading with a position that cannot be priced
-    is left out whole, because its price change would be read as a deposit.
+    is left out whole, because its price change would be read as a deposit, and
+    so is one with a position priced in another currency.
     :param rows: Every position from every snapshot
     :return: (broker, account key, run) to symbol to (units, price)
     :rtype: dict[tuple[str, str, str], dict[str, tuple[float, float]]]
@@ -523,8 +536,12 @@ def _positions(
 
         if not row.units:
             # Worth something with no count: its gain would read as a deposit.
-            if row.units is None and row.value != 0:
+            if row.value or (row.units is None and row.value is None):
                 broken.add(run)
+
+            # Counted, and none: a reading of nothing held, not a missing one.
+            elif row.units is not None:
+                found.setdefault(run, {})
 
             continue
 
@@ -532,7 +549,7 @@ def _positions(
             row.value / row.units if row.value is not None else None
         )
 
-        if price is None:
+        if price is None or row.currency != CURRENCY:
             broken.add(run)
             continue
 
@@ -541,6 +558,35 @@ def _positions(
         found[run][symbol] = (held + row.units, price)
 
     return {run: held for run, held in found.items() if run not in broken}
+
+
+def _split_ratio(before: tuple[float, float], now: tuple[float, float]) -> float | None:
+    """
+    How many units each old one became, where a stock split explains both moves.
+    :param before: Units and price at the earlier reading
+    :param now: Units and price at the later one
+    :return: The ratio, 1.0 for no split, or None when it looks like one and the
+        units do not say which
+    :rtype: float | None
+    """
+
+    if not before[1] or not now[1] or before[0] <= 0 or now[0] <= 0:
+        return 1.0
+
+    units: float = now[0] / before[0]
+    price: float = now[1] / before[1]
+
+    if abs(units * price - 1) > SPLIT_PRICE:
+        return 1.0
+
+    # Two for one, three for two, or the same the other way round.
+    larger: float = max(units, 1 / units)
+    whole: float = 1.5 if larger < 1.75 else float(round(larger))
+
+    if abs(larger / whole - 1) <= SPLIT_UNITS:
+        return whole if units > 1 else 1 / whole
+
+    return None if min(price, 1 / price) <= SPLIT_DOUBT else 1.0
 
 
 def unit_flows(
@@ -555,7 +601,8 @@ def unit_flows(
     :param whole: Whether the first and last readings must both list units. A
         change outside the listed stretch goes unexplained, which a split of
         the year cannot allow and a check on a log can
-    :return: The flows, or None when too few readings list their units
+    :return: The flows, or None when too few readings list their units, or a
+        split cannot be told from a purchase
     :rtype: tuple[Flow, ...] | None
     """
 
@@ -576,11 +623,17 @@ def unit_flows(
     for (before, held), (after, now) in itertools.pairwise(listed):
         # A symbol gone by the later reading has no later price. It is taken as
         # sold at its last one, so the sale itself is neither gain nor deposit.
-        moved: float = sum(
-            units * (now[symbol][1] - price)
-            for symbol, (units, price) in held.items()
-            if symbol in now
-        )
+        moved: float = 0.0
+
+        for symbol in held.keys() & now.keys():
+            units, price = held[symbol]
+            ratio = _split_ratio(before=held[symbol], now=now[symbol])
+
+            if ratio is None:
+                return None
+
+            moved += units * (ratio * now[symbol][1] - price)
+
         rest: float = (after.value or 0.0) - (before.value or 0.0) - moved
         day: dt.date | None = as_date(after.date)
 
@@ -621,7 +674,12 @@ def _log_flows(
 
     inside = [(day, row) for day, row in dated if start < day <= end]
 
-    if any(_unvalued(row) for _, row in inside):
+    # Nothing here knows an exchange rate, so money that came in another
+    # currency is as good as unstated.
+    if any(
+        _unvalued(row) or (row.currency != CURRENCY and crossing(row))
+        for _, row in inside
+    ):
         return None
 
     # Up to the closing reading: what was logged since says nothing of the span.
@@ -724,10 +782,10 @@ def _income(
         # In order: "Capital gain distribution" is a gain before it is a
         # dividend, and a tax named on a dividend stays with the dividend.
         for name, words in (
-            ("gains", CAPITAL_GAINS),
-            # A reinvestment is the purchase the dividend paid for, recorded as
+            # A reinvestment is the purchase the payout paid for, recorded as
             # a second movement with the opposite sign. Counting both is zero.
             ("internal", ("REINVEST",) if amount < 0 else ()),
+            ("gains", CAPITAL_GAINS),
             ("dividends", DIVIDENDS),
             ("interest", INTEREST),
             ("internal", INTERNAL),
@@ -840,9 +898,7 @@ def build_review(
     :rtype: Review
     """
 
-    movements: list[TransactionRow] = [
-        row for row in distinct(portfolio.transactions) if row.currency == CURRENCY
-    ]
+    movements: list[TransactionRow] = distinct(portfolio.transactions)
     positions = _positions(portfolio.holdings_history)
     readings = _readings(
         rows=(row for row in portfolio.net_worth if row.currency == CURRENCY),
@@ -881,7 +937,7 @@ def build_review(
         year=year,
         accounts=tuple(sorted(accounts.values(), key=lambda one: -one.closing)),
         income=_income(
-            rows=movements,
+            rows=(row for row in movements if row.currency == CURRENCY),
             year=year,
             measured={key: (one.opened, one.closed) for key, one in accounts.items()},
         ),
@@ -1151,8 +1207,9 @@ def _account_lines(review: Review) -> list[str]:
 
     if missing := len(review.accounts) - len(review.split):
         lines.append(
-            f"[-] {missing} account(s) have no complete log and no priced units, so "
-            "their change is in none of the totals above."
+            f"[-] {missing} account(s) have no complete log in dollars and no "
+            "unit counts that settle it, so their change is in none of the totals "
+            "above."
         )
 
     return lines
@@ -1274,6 +1331,7 @@ def run(
     :rtype: tuple[list[str], bool]
     """
 
+    from stonksmith.etc.cashflow import unmatched_lines
     from stonksmith.etc.config import get_expense_ratios, get_review_benchmark
 
     ratios, refused = get_expense_ratios()
@@ -1303,5 +1361,9 @@ def run(
         f"[-] Unreadable [FEES] expense_ratios line, skipped: {line}"
         for line in refused
     )
+
+    # A misspelt group is counted as spending, which the savings rate hides.
+    if cashflow is not None and review.saving is not None:
+        lines.extend(unmatched_lines(cashflow=cashflow))
 
     return lines, failed
