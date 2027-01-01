@@ -51,8 +51,8 @@ _\ \ || (_) | | | |   < _\ \ | | | | | | |_| | | |
         Aggregate everything in one dashboard
         Written by: @Gerrrt
 
-Version : 2.3.0
-Codename: Fiona Glenanne
+Version : 2.4.0
+Codename: Faye Valentine
 
 Brokers:
   Available Brokers

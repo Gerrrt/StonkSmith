@@ -9,6 +9,8 @@ the two disagree.
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-01
+
 ### Added
 
 - **A manual account can hold several symbols.** Lines in `[MANUAL] accounts`
@@ -1178,7 +1180,8 @@ which is written to be read.
   `site-packages`. A broker or module written against those still loads, with a
   `DeprecationWarning`; that shim is removed in 1.0.
 
-[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/Gerrrt/StonkSmith/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.4.0
 [2.3.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.3.0
 [2.2.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.2.0
 [2.1.0]: https://github.com/Gerrrt/StonkSmith/releases/tag/v2.1.0
