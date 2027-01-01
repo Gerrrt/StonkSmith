@@ -50,6 +50,10 @@ class UserConfigMixin:
         # and leaks this body to whatever runs next.
         etc_config.reset_config_cache()
 
+        # So does the hold a read-only command puts on writes. A command ends
+        # its process still holding it; a test that ran one does not.
+        etc_config.hold_config_writes(False)
+
     def tearDown(self) -> None:
         self._config_patch.stop()
         etc_config.reset_config_cache()
