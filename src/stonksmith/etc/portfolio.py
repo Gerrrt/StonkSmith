@@ -64,6 +64,7 @@ an account.
 
 import datetime as dt
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -247,6 +248,11 @@ def _cell(value: Any) -> Any:
 ISO_DATE_PATTERN: str = r"^\d{4}-\d{2}-\d{2}$"
 
 _ISO_DATE: re.Pattern[str] = re.compile(pattern=ISO_DATE_PATTERN)
+
+#: How Schwab describes interest it charged on borrowed cash. See _charged.
+_MARGIN_INTEREST: re.Pattern[str] = re.compile(
+    pattern=r"^INTEREST \d\d/\d\d ?THRU ?\d\d/\d\d$"
+)
 
 #: An account whose As Of is older than this, or missing, is stale: listed on the
 #: dashboard rather than quietly counted at full value, and reported by
@@ -1115,6 +1121,105 @@ def _holding_row(
     )
 
 
+def movement_day(row: TransactionRow) -> dt.date | None:
+    """When a movement settled, or traded where that is missing."""
+
+    return as_date(row.processed_on) or as_date(row.traded_on)
+
+
+def _alike(row: TransactionRow) -> tuple[object, ...]:
+    """Everything about a movement but the source's id and when it was seen."""
+
+    return (
+        row.broker,
+        row.account_key,
+        (row.tx_type or "").upper(),
+        row.symbol,
+        row.description,
+        row.units,
+        row.price,
+        row.value,
+        row.currency,
+        row.processed_on,
+        row.traded_on,
+    )
+
+
+def distinct(rows: Iterable[TransactionRow]) -> list[TransactionRow]:
+    """
+    Each movement once, where a source has re-sent its history under new ids.
+
+    The database keys a movement on the source's own id. When an aggregator
+    rebuilds a connection it issues new ids for the same movements, every one
+    is stored a second time, and a sum over the log doubles.
+
+    Two alike are not proof of that: a second deposit of the same size can post
+    a run later than the first. A re-send repeats a stretch of history, so a run
+    is one only when it repeats movements from two days or more, in any of the
+    broker's accounts. Twins inside one run are always two movements.
+    :param rows: Movements as stored
+    :return: The movements, in the order given
+    :rtype: list[TransactionRow]
+    """
+
+    # The log reads newest first, and a copy can only be told from its original
+    # once the original has been met.
+    given: list[TransactionRow] = list(rows)
+    order: list[int] = sorted(range(len(given)), key=lambda at: given[at].first_seen)
+    stored: list[TransactionRow] = [given[at] for at in order]
+    earliest: dict[tuple[object, ...], str] = {}
+
+    for row in stored:
+        same = _alike(row)
+        earliest[same] = min(row.first_seen, earliest.get(same, row.first_seen))
+
+    repeated: dict[tuple[str, str], set[dt.date | None]] = {}
+
+    for row in stored:
+        if row.first_seen > earliest[_alike(row)]:
+            run = (row.broker, row.first_seen[:10])
+            repeated.setdefault(run, set()).add(movement_day(row))
+
+    kept: list[int] = []
+    seen: Counter[tuple[object, ...]] = Counter()
+    in_run: Counter[tuple[object, ...]] = Counter()
+
+    for at, row in zip(order, stored, strict=True):
+        same = _alike(row)
+        in_run[(*same, row.first_seen)] += 1
+        resent: bool = len(repeated.get((row.broker, row.first_seen[:10]), ())) > 1
+
+        if not resent or in_run[(*same, row.first_seen)] > seen[same]:
+            seen[same] += 1
+            kept.append(at)
+
+    return [given[at] for at in sorted(kept)]
+
+
+def _charged(row: TransactionRow) -> TransactionRow:
+    """
+    The movement, with Schwab's margin interest as money that left.
+
+    SnapTrade has sent these charges as positive in one month and negative in
+    the next, under one description, so the sign cannot be believed. The words
+    can: Schwab writes "INTEREST 01/02THRU 01/30" for interest it charged, and
+    "BANK INT" or "SCHWAB1 INT" for interest it paid, which is left alone.
+    :param row: A movement as stored
+    :return: The movement, negative where it is a charge
+    :rtype: TransactionRow
+    """
+
+    if (
+        row.value is None
+        or "SCHWAB" not in row.source.upper()
+        or (row.tx_type or "").upper() != "INTEREST"
+        or not _MARGIN_INTEREST.match((row.description or "").strip().upper())
+    ):
+        return row
+
+    return replace(row, value=-abs(row.value))
+
+
 def read_broker(
     broker: str, db: PortfolioDbProtocol
 ) -> tuple[list[AccountRow], list[HoldingRow], list[TransactionRow]]:
@@ -1125,7 +1230,7 @@ def read_broker(
     part with the mapping decisions in it -- can be tested against literals.
     :param broker: The broker name, which becomes the Broker column
     :param db: An open database
-    :return: Its accounts, their positions, and every movement recorded
+    :return: Its accounts, their positions, and every movement recorded, once
     :rtype: tuple[list[AccountRow], list[HoldingRow], list[TransactionRow]]
     """
 
@@ -1182,6 +1287,11 @@ def read_broker(
                 external_id=external_id,
             )
         )
+
+    # Here, once, so every reader of the log agrees. The rows stay as the source
+    # sent them in the database. Signs first: a history sent again with a sign
+    # put right is still the same history.
+    transactions = distinct(_charged(row) for row in transactions)
 
     # Ordered here rather than in SQL, which is where the other two views are
     # ordered, because the column being sorted is only comparable once _iso has

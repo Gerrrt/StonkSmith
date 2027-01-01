@@ -20,6 +20,18 @@ the two disagree.
   called a full one. `[REVIEW] benchmark` names the fund, VTI by default; blank
   means no comparison and no network. See [docs/review.md](docs/review.md).
 
+### Fixed
+
+- **History SnapTrade sent twice is listed once.** When it sent old movements
+  again under new ids, the Transactions tab, the brief's dividend income, the
+  Wealthfolio files and `harvest` counted each of them twice. The database
+  keeps every row as it was sent. See [docs/sheet.md](docs/sheet.md).
+- **Margin interest at Schwab is always a charge.** SnapTrade sent some months of
+  it as money received, so paid interest was partly cancelled out. Interest
+  Schwab pays you still counts as income.
+- **The Wealthfolio files list interest you paid as a `FEE`.** It was written as
+  interest earned, because those files carry amounts without a sign.
+
 ## [2.4.0] - 2027-01-01
 
 ### Added

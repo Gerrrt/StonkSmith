@@ -84,9 +84,8 @@ What to know about each:
 - **A redemption is a sale when it names a fund**, and the money is still in the account.
   One that names none, as a 529 plan's page lists it, counts as money withdrawn.
 - **A movement type nothing recognises** is listed with its total, not guessed at.
-- **History sent twice counts once.** An aggregator can send its history again under new
-  ids. A run that repeats movements from two or more days is taken as that. Otherwise two
-  equal deposits on one day are two deposits.
+- **History sent twice counts once**, as it does on the
+  [`Transactions` tab](sheet.md).
 
 The return is the **Modified Dietz** method: growth divided by the money at work, where
 each deposit counts for the share of the span it was invested. It is never annualised,
@@ -121,6 +120,7 @@ range wide. Readings taken when markets were closed have only one answer.
 - **Dividends, capital gains and interest** come from movement logs. Accounts without one
   are counted in a note. This income is already inside growth, not on top of it. The
   line can reach back before an account's first reading, because a log often does.
+  Interest charged on borrowed cash is subtracted, so the interest figure can be negative.
 - **Fund fees** are an estimate: each holding's value, times its ratio in `[FEES]
   expense_ratios`, for the days it was held. Funds take this out of their price, so it
   too is already inside growth. Symbols with no stated ratio are named.
